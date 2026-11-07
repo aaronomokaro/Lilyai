@@ -17,9 +17,13 @@ interface StreamStore {
   queryId: string | null
   citations: Citation[]
   output: ReadyOutput | null
+  // A query already answered from the HTTP response; late WebSocket events
+  // for it are ignored so they don't re-render a partial stream.
+  settledQueryId: string | null
   append: (token: string, queryId: string) => void
-  complete: (citations: Citation[]) => void
+  complete: (citations: Citation[], queryId?: string) => void
   outputReady: (output: ReadyOutput) => void
+  settle: (queryId: string) => void
   clear: () => void
 }
 
@@ -29,12 +33,20 @@ export const useStreamStore = create<StreamStore>((set) => ({
   queryId: null,
   citations: [],
   output: null,
+  settledQueryId: null,
 
   append: (token, queryId) =>
-    set((s) => ({ tokens: s.tokens + token, isStreaming: true, queryId })),
+    set((s) => s.settledQueryId === queryId
+      ? s
+      : { tokens: s.tokens + token, isStreaming: true, queryId }),
 
-  complete: (citations) =>
-    set({ isStreaming: false, citations }),
+  complete: (citations, queryId) =>
+    set((s) => queryId && s.settledQueryId === queryId
+      ? s
+      : { isStreaming: false, citations }),
+
+  settle: (queryId) =>
+    set({ tokens: '', isStreaming: false, queryId: null, citations: [], settledQueryId: queryId }),
 
   outputReady: (output) =>
     set({ isStreaming: false, output }),

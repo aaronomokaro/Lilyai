@@ -72,7 +72,7 @@ export default function QueryPage() {
   const taRef = useRef<HTMLTextAreaElement>(null)
   const convRef = useRef<HTMLDivElement>(null)
 
-  const { tokens, isStreaming, citations, output, clear: clearStream } = useStreamStore()
+  const { tokens, isStreaming, citations, output, clear: clearStream, settle: settleStream } = useStreamStore()
   const { step, clear: clearProgress } = useProgressStore()
 
   // Load ready documents for context panel
@@ -176,7 +176,20 @@ export default function QueryPage() {
         return
       }
 
-      // Streaming tokens arrive via WebSocket — handled in the effect above
+      // Normal answers stream via WebSocket (handled in the effect above). The
+      // backend responds only after the answer is complete, so if the stream
+      // hasn't already filled the placeholder, show the answer from the response.
+      if (result.answer !== undefined) {
+        const answer: Message = { role: 'ai', text: result.answer, citations: result.citations ?? [] }
+        setMessages(prev => {
+          const last = prev[prev.length - 1]
+          return last?.role === 'ai' && !last.text ? [...prev.slice(0, -1), answer] : prev
+        })
+        if (result.query_id) settleStream(result.query_id)
+        else clearStream()
+        clearProgress()
+        setSubmitting(false)
+      }
     } catch (e) {
       setMessages(prev => [
         ...prev.slice(0, -1),

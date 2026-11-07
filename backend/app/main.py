@@ -128,4 +128,7 @@ async def websocket_endpoint(websocket: WebSocket, user_id: str):
         while True:
             await websocket.receive_text()
     except WebSocketDisconnect:
-        manager.disconnect(user_id)
+        pass
+    finally:
+        # Unregister only this socket, never another tab's newer connection.
+        manager.disconnect(user_id, websocket)

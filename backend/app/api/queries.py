@@ -165,4 +165,11 @@ async def ask_question(
     if output_id:
         response["output_id"] = output_id
 
+    # Query path: include the full answer so the client can show it if it
+    # missed the query_token/query_complete WebSocket events.
+    if result.get("intent") == "query" and isinstance(workflow_result, dict):
+        for key in ("query_id", "answer", "citations"):
+            if key in workflow_result:
+                response[key] = workflow_result[key]
+
     return response

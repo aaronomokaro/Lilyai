@@ -282,8 +282,8 @@ async def _run_query_workflow(
         message={"event": "orchestrator_progress", "step": "running_query"},
     )
 
-    tokens = []
-    async for token in process_query(
+    answer: dict = {}
+    async for _token in process_query(
         question=request,
         conversation_id=UUID(conversation_id),
         user_id=UUID(user_id),
@@ -291,10 +291,13 @@ async def _run_query_workflow(
         tier=tier,
         db=db,
         document_ids=document_ids,
+        result=answer,
     ):
-        tokens.append(token)
+        pass  # tokens are streamed to the client inside process_query
 
-    return {"intent": "query", "status": "completed"}
+    # query_id, answer and citations: returned in the HTTP response as a
+    # fallback for clients that missed the WebSocket stream.
+    return {"intent": "query", "status": "completed", "result": answer}
 
 
 async def _run_risk_workflow(

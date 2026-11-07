@@ -1,5 +1,5 @@
 import uuid
-from typing import AsyncGenerator, List
+from typing import AsyncGenerator, List, Optional
 
 from sqlalchemy.orm import Session
 
@@ -86,7 +86,11 @@ async def process_query(
     tier: str,
     db: Session,
     document_ids: List[str] = None,
+    result: Optional[dict] = None,
 ) -> AsyncGenerator[str, None]:
+    # `result`, if given, is filled with query_id, answer and citations once the
+    # answer is complete, so the HTTP response can carry it as a fallback for
+    # clients that missed the WebSocket stream.
     # Step 1 - classify query
     query_type, top_k = await classify_query(question)
 
@@ -208,6 +212,13 @@ async def process_query(
     )
 
     db.commit()
+
+    if result is not None:
+        result.update(
+            query_id=str(query_record.id),
+            answer=full_answer,
+            citations=citations,
+        )
 
     # Step 12 - notify completion via WebSocket
     await manager.send_to_user(

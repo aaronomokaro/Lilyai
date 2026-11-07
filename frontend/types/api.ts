@@ -54,6 +54,11 @@ export interface QueryResult {
   requires_confirmation?: boolean
   message?: string
   output_id?: string // set when the request generated an output
+  // Set on the normal query path: the full answer, as a fallback for when the
+  // WebSocket stream was missed.
+  query_id?: string
+  answer?: string
+  citations?: Citation[]
 }
 
 // GET /outputs list item
