@@ -11,9 +11,11 @@ interface WebSocketProviderProps {
   children: React.ReactNode
 }
 
+// userId (the Auth0 sub) only keys the effect so the socket reconnects if the
+// signed-in user changes; the socket itself uses the internal ID from /me.
 export function WebSocketProvider({ userId, children }: WebSocketProviderProps) {
   useEffect(() => {
-    connectWs(userId)
+    connectWs()
 
     const unsub = subscribeWs((event: WsEvent) => {
       if (event.event === 'orchestrator_progress') {
@@ -22,6 +24,16 @@ export function WebSocketProvider({ userId, children }: WebSocketProviderProps) 
         useStreamStore.getState().append(event.token, event.query_id)
       } else if (event.event === 'query_complete') {
         useStreamStore.getState().complete(event.citations)
+        useProgressStore.getState().clear()
+      } else if (event.event === 'output_progress') {
+        useProgressStore.getState().setProgress(event.step)
+      } else if (event.event === 'output_ready') {
+        useStreamStore.getState().outputReady({
+          id: event.output_id,
+          label: event.output_type_label,
+          isPermanent: event.is_permanent,
+          expiresAt: event.expires_at,
+        })
         useProgressStore.getState().clear()
       }
     })

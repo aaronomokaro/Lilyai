@@ -1,13 +1,20 @@
 import type { WsEvent } from '@/types/api'
+import { getToken, me } from '@/lib/api'
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? ''
 
 // Convert https:// → wss://, http:// → ws://
 const wsBase = API_URL.replace(/^https/, 'wss').replace(/^http/, 'ws')
 
+const RECONNECT_DELAY_MS = 2500
+
 let socket: WebSocket | null = null
-let currentUserId: string | null = null
+let internalUserId: string | null = null
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+// Bumped on every connect/disconnect so stale async connects and old sockets'
+// close handlers do nothing (e.g. React StrictMode mount → unmount → mount).
+let generation = 0
+let active = false
 
 type MessageHandler = (event: WsEvent) => void
 const handlers = new Set<MessageHandler>()
@@ -17,37 +24,73 @@ export function subscribeWs(fn: MessageHandler) {
   return () => handlers.delete(fn)
 }
 
-export function connectWs(userId: string) {
-  if (socket && socket.readyState === WebSocket.OPEN && currentUserId === userId) return
-  currentUserId = userId
-  _connect()
+/**
+ * Open the user's event stream. The backend authenticates the handshake with
+ * ?token= (browsers can't set headers on WebSockets) and registers/addresses
+ * the socket by the internal database user ID, which comes from GET /me.
+ */
+export function connectWs() {
+  if (active) return
+  active = true
+  generation++
+  void _connect(generation)
 }
 
-function _connect() {
-  if (!currentUserId) return
+async function _connect(gen: number) {
+  if (!active || gen !== generation) return
   if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null }
 
-  socket = new WebSocket(`${wsBase}/ws/${currentUserId}`)
+  let token: string
+  let userId: string
+  try {
+    // Fresh token on every (re)connect so an expired one isn't reused.
+    ;[token, userId] = await Promise.all([
+      getToken(),
+      internalUserId ? Promise.resolve(internalUserId) : me.get().then(u => u.id),
+    ])
+  } catch {
+    _scheduleReconnect(gen)
+    return
+  }
+  if (!active || gen !== generation) return
+  internalUserId = userId
 
-  socket.onmessage = (e) => {
+  const ws = new WebSocket(
+    `${wsBase}/ws/${encodeURIComponent(userId)}?token=${encodeURIComponent(token)}`,
+  )
+  socket = ws
+
+  ws.onmessage = (e) => {
     try {
       const data: WsEvent = JSON.parse(e.data)
       handlers.forEach((fn) => fn(data))
     } catch {}
   }
 
-  socket.onclose = () => {
-    reconnectTimer = setTimeout(_connect, 2500)
+  ws.onclose = () => {
+    if (socket === ws) socket = null
+    _scheduleReconnect(gen)
   }
 
-  socket.onerror = () => {
-    socket?.close()
+  ws.onerror = () => {
+    ws.close()
   }
 }
 
+function _scheduleReconnect(gen: number) {
+  if (!active || gen !== generation || reconnectTimer) return
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null
+    void _connect(gen)
+  }, RECONNECT_DELAY_MS)
+}
+
 export function disconnectWs() {
-  if (reconnectTimer) clearTimeout(reconnectTimer)
-  socket?.close()
+  active = false
+  generation++
+  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null }
+  const s = socket
   socket = null
-  currentUserId = null
+  internalUserId = null
+  s?.close()
 }

@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { Icon } from '@/components/ui/Icon'
 import { Seal } from '@/components/ui/Seal'
 import { DocThumb } from '@/components/ui/DocThumb'
-import { useStreamStore } from '@/stores/streamStore'
+import { useStreamStore, type ReadyOutput } from '@/stores/streamStore'
 import { useProgressStore } from '@/stores/progressStore'
 import { documents as docsApi, queries as queriesApi } from '@/lib/api'
 import type { Document, Citation } from '@/types/api'
@@ -15,6 +15,7 @@ const STEP_LABELS: Record<string, string> = {
   running_query:         'Retrieving sources…',
   running_risk_analysis: 'Analysing risks…',
   generating_output:     'Generating output…',
+  formatting:            'Formatting output…',
 }
 
 interface Message {
@@ -22,6 +23,15 @@ interface Message {
   text?: string
   citations?: Citation[]
   confirm?: boolean
+  // Set when the request produced an output (summary, briefing) instead of an answer.
+  // id is null if only the HTTP response confirmed it (no output_ready event received).
+  output?: Omit<ReadyOutput, 'id'> & { id: string | null }
+}
+
+function formatExpiry(iso: string) {
+  // Backend sends naive UTC timestamps; treat them as UTC.
+  const d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`)
+  return isNaN(d.getTime()) ? null : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 function errMsg(e: unknown) {
@@ -87,7 +97,7 @@ export default function QueryPage() {
   const taRef = useRef<HTMLTextAreaElement>(null)
   const convRef = useRef<HTMLDivElement>(null)
 
-  const { tokens, isStreaming, citations, clear: clearStream } = useStreamStore()
+  const { tokens, isStreaming, citations, output, clear: clearStream } = useStreamStore()
   const { step, clear: clearProgress } = useProgressStore()
 
   // Load ready documents for context panel
@@ -120,6 +130,23 @@ export default function QueryPage() {
     }
   }, [isStreaming, tokens, citations, clearStream, clearProgress])
 
+  // Output path (summary/briefing): output_ready replaces the placeholder - or
+  // upgrades a fallback message the HTTP response already showed - then
+  // re-enables the input.
+  useEffect(() => {
+    if (!output) return
+    setMessages(prev => {
+      const last = prev[prev.length - 1]
+      if (last?.role === 'ai' && (!last.text || (last.output && !last.output.id))) {
+        return [...prev.slice(0, -1), { role: 'ai', text: `${output.label} ready`, output }]
+      }
+      return prev
+    })
+    clearStream()
+    clearProgress()
+    setSubmitting(false)
+  }, [output, clearStream, clearProgress])
+
   async function send() {
     const text = draft.trim()
     if (!text || submitting) return
@@ -148,6 +175,25 @@ export default function QueryPage() {
           ...prev.slice(0, -1),
           { role: 'ai', text: result.message, confirm: true },
         ])
+        setSubmitting(false)
+        return
+      }
+
+      // Output path: the backend responds only after the output is stored, so
+      // if output_ready was missed (socket down) finish here rather than hang.
+      if (result.intent === 'generate_output') {
+        setMessages(prev => {
+          const last = prev[prev.length - 1]
+          if (last?.role === 'ai' && !last.text) {
+            return [...prev.slice(0, -1), {
+              role: 'ai',
+              text: 'Output ready',
+              output: { id: null, label: 'Output', isPermanent: false, expiresAt: null },
+            }]
+          }
+          return prev
+        })
+        clearProgress()
         setSubmitting(false)
         return
       }
@@ -252,6 +298,8 @@ export default function QueryPage() {
                         <span className="dot busy" />
                         {step ? (STEP_LABELS[step] ?? step) : 'Thinking…'}
                       </span>
+                    ) : m.output ? (
+                      <span className="ai-state" style={{ color: 'var(--ink-faint)' }}>Output ready</span>
                     ) : m.text && !m.confirm ? (
                       <span className="ai-state" style={{ color: 'var(--ink-faint)' }}>
                         {m.citations?.length ? `Answered from ${m.citations.length} passage${m.citations.length !== 1 ? 's' : ''}` : 'Answered'}
@@ -263,6 +311,25 @@ export default function QueryPage() {
                     <div className="confirm-callout">
                       <div className="cc-title"><Icon name="bolt" /> Confirmation required</div>
                       <div className="cc-body">{m.text}</div>
+                    </div>
+                  ) : m.output ? (
+                    <div className="confirm-callout">
+                      <div className="cc-title"><Icon name="outputs" /> {m.text}</div>
+                      <div className="cc-body">
+                        {m.output.isPermanent
+                          ? 'Saved permanently. '
+                          : m.output.expiresAt && formatExpiry(m.output.expiresAt)
+                            ? `Available until ${formatExpiry(m.output.expiresAt)}. `
+                            : ''}
+                        <a
+                          href="/outputs"
+                          className="link"
+                          style={{ color: 'var(--accent)' }}
+                          onClick={(e) => { e.preventDefault(); router.push('/outputs') }}
+                        >
+                          View in Outputs →
+                        </a>
+                      </div>
                     </div>
                   ) : (
                     <>

@@ -1,11 +1,64 @@
+import logging
+
 from fastapi import Depends, HTTPException, status
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.database import get_db, get_db_with_user
 from app.core.security import verify_token
 from app.models.organisation import User
-from app.models.subscription import Subscription
+
+logger = logging.getLogger(__name__)
+settings = get_settings()
+
+
+def _email_from_token(payload: dict) -> str | None:
+    """
+    Email from the access token: the namespaced custom claim set by the Auth0
+    post-login Action, falling back to a plain "email" claim. None if absent.
+    """
+    email = payload.get(settings.AUTH0_EMAIL_CLAIM) or payload.get("email")
+    if isinstance(email, str) and email.strip():
+        return email.strip()
+    return None
+
+
+def _backfill_email(db: Session, user: User, email: str) -> None:
+    """
+    Save the token's email on a user whose email is still NULL (accounts
+    provisioned before the token carried one). Runs under the user's own RLS
+    identity so the strict users_self_isolation policy permits the update.
+    Never fails the request: if the email is already taken by another account
+    (unique constraint), log it and carry on with email left NULL.
+    """
+    # End the lookup transaction so the next one starts with the RLS identity
+    # applied by the after_begin listener.
+    db.commit()
+    db._rls_user_id = str(user.id)
+    db._rls_org_id = str(user.organisation_id) if user.organisation_id else None
+    try:
+        db.execute(
+            text(
+                "UPDATE users SET email = :email, updated_at = NOW() "
+                "WHERE id = :id AND email IS NULL"
+            ),
+            {"email": email, "id": user.id},
+        )
+        db.commit()
+        user.email = email
+    except IntegrityError:
+        db.rollback()
+        logger.warning(
+            "Email backfill skipped for user %s: email already used by another account",
+            user.id,
+        )
+    finally:
+        # This session is shared with any other get_db dependency in the
+        # request; don't leave the RLS identity on it.
+        db._rls_user_id = None
+        db._rls_org_id = None
 
 
 async def get_current_user(
@@ -20,6 +73,8 @@ async def get_current_user(
             detail="Invalid token payload",
         )
 
+    email = _email_from_token(payload)
+
     user = (
         db.query(User)
         .from_statement(text("SELECT * FROM get_user_by_auth0_id(:auth0_id)"))
@@ -27,34 +82,25 @@ async def get_current_user(
         .first()
     )
 
+    if user and not user.email and email:
+        _backfill_email(db, user, email)
+
     if not user:
         # Auto-provision user + beta subscription on first login via a
         # controlled SECURITY DEFINER function - the only path allowed to
         # create accounts under the strict users-table RLS policy.
-        # Email may be absent (Google OAuth, M2M tokens carry no email claim).
-        email = payload.get("email")
+        # provision_user creates the subscription too, in the same transaction;
+        # do not insert another one here.
+        # TODO: switch provision_user to real Free tier defaults once beta ends
+        # and paid tiers go live
+        # Email may be absent (Action not deployed, unverified email, M2M
+        # tokens); it is backfilled on a later request once the token has one.
         user = (
             db.query(User)
             .from_statement(text("SELECT * FROM provision_user(:auth0_id, :email)"))
             .params(auth0_id=auth0_id, email=email)
             .first()
         )
-        db.commit()
-
-        # Auto-provision a subscription so new users can immediately use the platform
-        # TODO: switch to real Free tier defaults once beta ends and paid tiers go live
-        subscription = Subscription(
-            user_id=user.id,
-            plan="beta",
-            status="active",
-            queries_per_day=1000,
-            queries_per_month=20000,
-            max_documents=200,
-            max_pages_per_doc=1000,
-            max_file_size_mb=100,
-            storage_limit_mb=20000,
-        )
-        db.add(subscription)
         db.commit()
 
     if not user.is_active:

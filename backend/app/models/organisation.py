@@ -31,7 +31,9 @@ class User(Base):
         index=True,
     )
     auth0_id = Column(String(255), unique=True, nullable=False)
-    email = Column(String(255), unique=True, nullable=False)
+    # Nullable: access tokens (Google OAuth, M2M) may carry no email claim.
+    # Matches migration ade830f47c9e; keep in sync so autogenerate doesn't revert it.
+    email = Column(String(255), unique=True, nullable=True)
     first_name = Column(String(100), nullable=True)
     last_name = Column(String(100), nullable=True)
     role = Column(String(50), nullable=False, default="member")

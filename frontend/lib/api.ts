@@ -2,7 +2,7 @@ import type { Document, QueryRequest, QueryResult, UsageStats, Output, Tag, Conv
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL
 
-async function getToken(): Promise<string> {
+export async function getToken(): Promise<string> {
   const res = await fetch('/api/auth/token')
   if (!res.ok) throw new Error('Not authenticated')
   const { token } = await res.json()
@@ -26,17 +26,31 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return res.json() as Promise<T>
 }
 
+// Current user - id is the internal database user ID (not the Auth0 sub)
+export const me = {
+  get: () => request<{ id: string; email: string | null; role: string }>('/me'),
+}
+
 // Documents
 export const documents = {
   list: () => request<Document[]>('/documents'),
 
-  upload: async (file: File): Promise<{ id: string; status: string }> => {
+  // The backend requires an Idempotency-Key on upload and replays the cached
+  // response for a repeated key (24h). One key per upload attempt: pass the
+  // same key when retrying that attempt so it can't create a duplicate.
+  upload: async (
+    file: File,
+    idempotencyKey: string = crypto.randomUUID(),
+  ): Promise<{ id: string; status: string }> => {
     const token = await getToken()
     const form = new FormData()
     form.append('file', file)
     const res = await fetch(`${API_URL}/documents/upload`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Idempotency-Key': idempotencyKey,
+      },
       body: form,
     })
     if (!res.ok) {

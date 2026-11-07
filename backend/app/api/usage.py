@@ -2,16 +2,27 @@ import datetime
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user, get_rls_db
 from app.models.analytics import UserDailyStats
 from app.models.audit import Notification
+from app.models.document import Document
 from app.models.organisation import User
 from app.models.subscription import Subscription
 
 router = APIRouter(prefix="/usage", tags=["usage"])
+
+# Limits for users with no subscription row. max_documents has no defined
+# free-tier value yet, so it is reported as None (unlimited/undefined).
+FREE_PLAN_LIMITS = {
+    "queries_per_day": 5,
+    "queries_per_month": 100,
+    "max_documents": None,
+    "storage_limit_mb": 100,
+}
 
 
 @router.get("/")
@@ -19,21 +30,63 @@ async def get_usage(
     db: Session = Depends(get_rls_db),
     current_user: User = Depends(get_current_user),
 ):
+    """
+    Usage and limits for the current user. Same shape whether or not the user
+    has a subscription (matches the frontend UsageStats type). The flat
+    queries_used_* / queries_limit_* / storage_*_mb fields are kept for
+    backwards compatibility.
+    """
     subscription = (
         db.query(Subscription).filter(Subscription.user_id == current_user.id).first()
     )
 
-    if not subscription:
-        return {
-            "plan": "free",
-            "queries_used_today": 0,
-            "queries_limit_daily": 5,
-            "queries_used_month": 0,
-            "queries_limit_monthly": 100,
-            "storage_used_mb": 0,
-            "storage_limit_mb": 100,
+    if subscription:
+        plan = subscription.plan
+        limits = {
+            "queries_per_day": subscription.queries_per_day,
+            "queries_per_month": subscription.queries_per_month,
+            "max_documents": subscription.max_documents,
+            "storage_limit_mb": subscription.storage_limit_mb,
         }
+    else:
+        plan = "free"
+        limits = dict(FREE_PLAN_LIMITS)
 
+    queries_today, queries_month = await _query_counts(db, current_user)
+
+    # Same filter as GET /documents, so the count matches the library.
+    documents_count, storage_bytes = (
+        db.query(
+            func.count(Document.id),
+            func.coalesce(func.sum(Document.file_size_bytes), 0),
+        )
+        .filter(
+            Document.user_id == current_user.id,
+            Document.is_active == True,
+        )
+        .one()
+    )
+    storage_bytes = int(storage_bytes)
+
+    return {
+        "plan": plan,
+        "queries_today": queries_today,
+        "queries_month": queries_month,
+        "documents_count": int(documents_count),
+        "storage_bytes": storage_bytes,
+        "limits": limits,
+        # Legacy flat fields - kept for now for any existing consumers.
+        "queries_used_today": queries_today,
+        "queries_limit_daily": limits["queries_per_day"],
+        "queries_used_month": queries_month,
+        "queries_limit_monthly": limits["queries_per_month"],
+        "storage_used_mb": round(storage_bytes / (1024 * 1024), 2),
+        "storage_limit_mb": limits["storage_limit_mb"],
+    }
+
+
+async def _query_counts(db: Session, current_user: User) -> tuple[int, int]:
+    """Queries today / this month: Redis real-time counters, falling back to DB."""
     today = datetime.date.today()
     year_month = today.strftime("%Y-%m")
 
@@ -67,8 +120,6 @@ async def get_usage(
         queries_today = daily_stats.queries_count if daily_stats else 0
 
     if queries_month == 0:
-        from sqlalchemy import func
-
         monthly_total = (
             db.query(func.sum(UserDailyStats.queries_count))
             .filter(
@@ -80,14 +131,7 @@ async def get_usage(
         )
         queries_month = int(monthly_total)
 
-    return {
-        "plan": subscription.plan,
-        "queries_used_today": queries_today,
-        "queries_limit_daily": subscription.queries_per_day,
-        "queries_used_month": queries_month,
-        "queries_limit_monthly": subscription.queries_per_month,
-        "storage_limit_mb": subscription.storage_limit_mb,
-    }
+    return queries_today, queries_month
 
 
 @router.get("/notifications")

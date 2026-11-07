@@ -19,6 +19,12 @@ export default function DashboardPage() {
   const [recentDocs, setRecentDocs] = useState<Document[]>([])
   const [stats, setStats] = useState<UsageStats | null>(null)
 
+  // Usage fields may be missing (e.g. a backend response that doesn't match
+  // UsageStats); render '—' for anything absent rather than crashing.
+  const queriesMonth = stats?.queries_month
+  const queriesLimit = stats?.limits?.queries_per_month
+  const storageBytes = stats?.storage_bytes
+
   const hour = new Date().getHours()
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
 
@@ -60,13 +66,14 @@ export default function DashboardPage() {
           <div className="card stat-card">
             <div className="s-ic"><Icon name="ask" /></div>
             <div className="n">
-              {stats ? <>{stats.queries_month}<small> / {stats.limits.queries_per_month}</small></> : '—'}
+              {queriesMonth ?? '—'}
+              {queriesLimit != null && <small> / {queriesLimit}</small>}
             </div>
             <div className="l">Queries this month</div>
           </div>
           <div className="card stat-card">
             <div className="s-ic"><Icon name="bolt" /></div>
-            <div className="n">{stats ? formatBytes(stats.storage_bytes) : '—'}</div>
+            <div className="n">{typeof storageBytes === 'number' ? formatBytes(storageBytes) : '—'}</div>
             <div className="l">Indexed storage</div>
           </div>
         </div>

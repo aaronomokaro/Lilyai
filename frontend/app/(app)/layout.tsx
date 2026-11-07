@@ -14,7 +14,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const name = user.name ?? user.email ?? 'User'
   const initials = name.charAt(0).toUpperCase()
 
-  // sub is the Auth0 user ID — used for the WebSocket connection
+  // sub is the Auth0 user ID - keys the WebSocket provider so it reconnects
+  // on user change; the socket URL uses the internal ID fetched from /me
   const userId = user.sub
 
   return (

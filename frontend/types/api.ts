@@ -72,7 +72,7 @@ export interface UsageStats {
   limits: {
     queries_per_day: number
     queries_per_month: number
-    max_documents: number
+    max_documents: number | null // null: no defined limit (free plan)
     storage_limit_mb: number
   }
 }
@@ -99,3 +99,13 @@ export type WsEvent =
   | { event: 'orchestrator_progress'; step: string; intent?: string }
   | { event: 'query_token'; token: string; query_id: string }
   | { event: 'query_complete'; query_id: string; citations: Citation[] }
+  // Output Generation Agent path (summaries, briefings): no token stream;
+  // output_ready is its completion event instead of query_complete.
+  | { event: 'output_progress'; step: string; output_type?: string }
+  | {
+      event: 'output_ready'
+      output_id: string
+      output_type_label: string
+      is_permanent: boolean
+      expires_at: string | null
+    }

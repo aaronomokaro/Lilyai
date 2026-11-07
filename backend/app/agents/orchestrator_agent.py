@@ -212,6 +212,7 @@ async def orchestrate(
             user_id=user_id,
             conversation_id=conversation_id,
             organisation_id=organisation_id,
+            tier=tier,
             document_ids=document_ids,
             db=db,
         )
@@ -318,7 +319,7 @@ async def _run_risk_workflow(
 
 
 async def _run_output_workflow(
-    request, user_id, conversation_id, organisation_id, document_ids, db
+    request, user_id, conversation_id, organisation_id, tier, document_ids, db
 ):
     from app.agents.output_generation_agent import generate_output
 
@@ -327,12 +328,15 @@ async def _run_output_workflow(
         message={"event": "orchestrator_progress", "step": "generating_output"},
     )
 
+    # Pass the user's real plan tier - it decides whether the output is
+    # permanent or expires (generate_output defaults to "starter" otherwise).
     result = await generate_output(
         request=request,
         user_id=user_id,
         organisation_id=organisation_id,
         document_ids=document_ids,
         db=db,
+        tier=tier,
     )
 
     return {"intent": "generate_output", "status": "completed", "result": result}

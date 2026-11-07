@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     AUTH0_DOMAIN: str
     AUTH0_API_AUDIENCE: str
     AUTH0_ALGORITHMS: str = "RS256"
+    # Custom access-token claim carrying the user's email, set by the Auth0
+    # post-login Action. Auth0 never puts the standard "email" claim in API
+    # access tokens, so the Action adds it under this namespaced name.
+    AUTH0_EMAIL_CLAIM: str = "https://api.lilyai.com/email"
 
     # Anthropic
     ANTHROPIC_API_KEY: str
