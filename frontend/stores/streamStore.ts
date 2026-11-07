@@ -7,6 +7,8 @@ export interface ReadyOutput {
   label: string
   isPermanent: boolean
   expiresAt: string | null
+  content: string
+  citations: Citation[]
 }
 
 interface StreamStore {

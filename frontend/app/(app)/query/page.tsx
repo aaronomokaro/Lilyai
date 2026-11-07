@@ -5,9 +5,11 @@ import { useRouter } from 'next/navigation'
 import { Icon } from '@/components/ui/Icon'
 import { Seal } from '@/components/ui/Seal'
 import { DocThumb } from '@/components/ui/DocThumb'
+import { CitationMark, CitedText } from '@/components/ui/CitationMark'
 import { useStreamStore, type ReadyOutput } from '@/stores/streamStore'
 import { useProgressStore } from '@/stores/progressStore'
-import { documents as docsApi, queries as queriesApi } from '@/lib/api'
+import { documents as docsApi, queries as queriesApi, outputs as outputsApi } from '@/lib/api'
+import { formatDateTime } from '@/lib/datetime'
 import type { Document, Citation } from '@/types/api'
 
 const STEP_LABELS: Record<string, string> = {
@@ -23,52 +25,25 @@ interface Message {
   text?: string
   citations?: Citation[]
   confirm?: boolean
-  // Set when the request produced an output (summary, briefing) instead of an answer.
-  // id is null if only the HTTP response confirmed it (no output_ready event received).
-  output?: Omit<ReadyOutput, 'id'> & { id: string | null }
+  // Set when the answer is a generated output (summary, briefing): its text is
+  // the message text, and a copy is saved in Outputs under this id.
+  output?: Omit<ReadyOutput, 'content' | 'citations'>
 }
 
-function formatExpiry(iso: string) {
-  // Backend sends naive UTC timestamps; treat them as UTC.
-  const d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`)
-  return isNaN(d.getTime()) ? null : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+// An output's text, rendered as the chat answer, plus its saved-copy details.
+function outputMessage(o: ReadyOutput): Message {
+  return {
+    role: 'ai',
+    text: o.content,
+    citations: o.citations,
+    output: { id: o.id, label: o.label, isPermanent: o.isPermanent, expiresAt: o.expiresAt },
+  }
 }
+
+const formatExpiry = formatDateTime
 
 function errMsg(e: unknown) {
   return e instanceof Error ? e.message : 'Something went wrong'
-}
-
-// Parse [Document: X, Page: Y, Chunk: Z] marks out of answer text.
-// Numbering aligns with the Sources list (citation index); shows a hover popover.
-function CitationMark({ text, citations }: { text: string; citations: Citation[] }) {
-  const parts = text.split(/(\[Document:[^\]]+\])/g)
-  return (
-    <>
-      {parts.map((part, i) => {
-        const match = part.match(/\[Document: (.+?), Page: (\d+), Chunk: (\d+)\]/)
-        if (!match) return <span key={i}>{part}</span>
-        const [, filename, page, chunk] = match
-        const idx = citations.findIndex(
-          c => c.filename === filename && c.page_number === Number(page) && c.chunk_index === Number(chunk)
-        )
-        // marks sit at odd indices of the split array → derive their ordinal without mutation
-        const n = idx >= 0 ? idx + 1 : Math.floor(i / 2) + 1
-        const cited = idx >= 0 ? citations[idx] : null
-        return (
-          <span key={i} className="cite" title={`${filename} · p.${page} §${chunk}`}>
-            [{n}]
-            {cited && (
-              <span className="cite-pop">
-                <span className="cp-doc">{cited.filename}</span>
-                <span className="cp-quote">{cited.text}</span>
-                <span className="cp-loc">Page {cited.page_number} · Chunk {cited.chunk_index}</span>
-              </span>
-            )}
-          </span>
-        )
-      })}
-    </>
-  )
 }
 
 function ContextDoc({ doc, active, onToggle, onClick }: { doc: Document; active: boolean; onToggle: () => void; onClick: () => void }) {
@@ -130,15 +105,14 @@ export default function QueryPage() {
     }
   }, [isStreaming, tokens, citations, clearStream, clearProgress])
 
-  // Output path (summary/briefing): output_ready replaces the placeholder - or
-  // upgrades a fallback message the HTTP response already showed - then
-  // re-enables the input.
+  // Output path (summary/briefing): output_ready carries the full text, which
+  // replaces the placeholder as the answer; then re-enable the input.
   useEffect(() => {
     if (!output) return
     setMessages(prev => {
       const last = prev[prev.length - 1]
-      if (last?.role === 'ai' && (!last.text || (last.output && !last.output.id))) {
-        return [...prev.slice(0, -1), { role: 'ai', text: `${output.label} ready`, output }]
+      if (last?.role === 'ai' && !last.text) {
+        return [...prev.slice(0, -1), outputMessage(output)]
       }
       return prev
     })
@@ -179,19 +153,23 @@ export default function QueryPage() {
         return
       }
 
-      // Output path: the backend responds only after the output is stored, so
-      // if output_ready was missed (socket down) finish here rather than hang.
+      // Output path: the backend responds only after the output is stored. If
+      // output_ready already filled the answer this is a no-op; if it was
+      // missed (socket down), fetch the stored output and show it instead.
       if (result.intent === 'generate_output') {
+        let fallback: Message = { role: 'ai', text: 'The output was generated and saved to Outputs.' }
+        if (result.output_id) {
+          try {
+            const o = await outputsApi.get(result.output_id)
+            fallback = outputMessage({
+              id: o.id, label: o.title, isPermanent: o.is_permanent,
+              expiresAt: o.expires_at, content: o.content, citations: o.citations,
+            })
+          } catch {}
+        }
         setMessages(prev => {
           const last = prev[prev.length - 1]
-          if (last?.role === 'ai' && !last.text) {
-            return [...prev.slice(0, -1), {
-              role: 'ai',
-              text: 'Output ready',
-              output: { id: null, label: 'Output', isPermanent: false, expiresAt: null },
-            }]
-          }
-          return prev
+          return last?.role === 'ai' && !last.text ? [...prev.slice(0, -1), fallback] : prev
         })
         clearProgress()
         setSubmitting(false)
@@ -299,7 +277,7 @@ export default function QueryPage() {
                         {step ? (STEP_LABELS[step] ?? step) : 'Thinking…'}
                       </span>
                     ) : m.output ? (
-                      <span className="ai-state" style={{ color: 'var(--ink-faint)' }}>Output ready</span>
+                      <span className="ai-state" style={{ color: 'var(--ink-faint)' }}>{m.output.label}</span>
                     ) : m.text && !m.confirm ? (
                       <span className="ai-state" style={{ color: 'var(--ink-faint)' }}>
                         {m.citations?.length ? `Answered from ${m.citations.length} passage${m.citations.length !== 1 ? 's' : ''}` : 'Answered'}
@@ -312,25 +290,6 @@ export default function QueryPage() {
                       <div className="cc-title"><Icon name="bolt" /> Confirmation required</div>
                       <div className="cc-body">{m.text}</div>
                     </div>
-                  ) : m.output ? (
-                    <div className="confirm-callout">
-                      <div className="cc-title"><Icon name="outputs" /> {m.text}</div>
-                      <div className="cc-body">
-                        {m.output.isPermanent
-                          ? 'Saved permanently. '
-                          : m.output.expiresAt && formatExpiry(m.output.expiresAt)
-                            ? `Available until ${formatExpiry(m.output.expiresAt)}. `
-                            : ''}
-                        <a
-                          href="/outputs"
-                          className="link"
-                          style={{ color: 'var(--accent)' }}
-                          onClick={(e) => { e.preventDefault(); router.push('/outputs') }}
-                        >
-                          View in Outputs →
-                        </a>
-                      </div>
-                    </div>
                   ) : (
                     <>
                       <div className="answer-text">
@@ -340,11 +299,7 @@ export default function QueryPage() {
                             {isStreaming && <span className="stream-cur" />}
                           </p>
                         ) : m.text ? (
-                          m.text.split('\n\n').map((para, pi) => (
-                            <p key={pi}>
-                              <CitationMark text={para} citations={m.citations ?? []} />
-                            </p>
-                          ))
+                          <CitedText text={m.text} citations={m.citations ?? []} />
                         ) : (
                           <p><span className="stream-cur" /></p>
                         )}
@@ -354,12 +309,34 @@ export default function QueryPage() {
                         <div className="sources">
                           <div className="s-title">Sources</div>
                           {m.citations.map((c, ci) => (
-                            <div key={ci} className="src-row" onClick={() => router.push(`/documents/${c.document_id}`)}>
+                            <div key={ci} className="src-row" onClick={() => c.document_id && router.push(`/documents/${c.document_id}`)}>
                               <span className="src-num">[{ci + 1}]</span>
                               <span className="src-title">{c.filename}</span>
                               <span className="src-loc">p.{c.page_number} §{c.chunk_index}</span>
                             </div>
                           ))}
+                        </div>
+                      )}
+
+                      {m.output && (
+                        <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: 'var(--ink-faint)' }}>
+                          <Icon name="outputs" style={{ width: 14, height: 14 }} />
+                          <span>
+                            Saved to Outputs
+                            {m.output.isPermanent
+                              ? ' permanently'
+                              : m.output.expiresAt && formatExpiry(m.output.expiresAt)
+                                ? ` · available until ${formatExpiry(m.output.expiresAt)}`
+                                : ''}
+                            {' · '}
+                          </span>
+                          <a
+                            href={`/outputs/${m.output.id}`}
+                            style={{ color: 'var(--accent)' }}
+                            onClick={(e) => { e.preventDefault(); router.push(`/outputs/${m.output!.id}`) }}
+                          >
+                            Open in Outputs →
+                          </a>
                         </div>
                       )}
                     </>

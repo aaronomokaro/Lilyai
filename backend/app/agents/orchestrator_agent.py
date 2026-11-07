@@ -337,6 +337,7 @@ async def _run_output_workflow(
         document_ids=document_ids,
         db=db,
         tier=tier,
+        conversation_id=conversation_id,
     )
 
     return {"intent": "generate_output", "status": "completed", "result": result}

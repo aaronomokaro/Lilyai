@@ -1,15 +1,18 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 import { Icon } from '@/components/ui/Icon'
 import { outputs as outputsApi } from '@/lib/api'
+import { parseUtc } from '@/lib/datetime'
 import type { Output } from '@/types/api'
 
 function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+  return parseUtc(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
 export default function OutputsPage() {
+  const router = useRouter()
   const [items, setItems] = useState<Output[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -44,7 +47,17 @@ export default function OutputsPage() {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             {items.map(o => (
-              <div key={o.id} className="card" style={{ padding: '18px 20px', display: 'flex', alignItems: 'center', gap: 16 }}>
+              <a
+                key={o.id}
+                href={`/outputs/${o.id}`}
+                onClick={(e) => { e.preventDefault(); router.push(`/outputs/${o.id}`) }}
+                className="card"
+                style={{
+                  padding: '18px 20px', display: 'flex', alignItems: 'center', gap: 16,
+                  cursor: 'pointer', textDecoration: 'none', color: 'inherit',
+                  opacity: o.is_expired ? 0.6 : 1,
+                }}
+              >
                 <div style={{ width: 38, height: 38, borderRadius: 8, background: 'var(--paper-3)', color: 'var(--ink-faint)', display: 'grid', placeItems: 'center', flex: 'none' }}>
                   <Icon name="file" style={{ width: 18, height: 18 }} />
                 </div>
@@ -52,9 +65,11 @@ export default function OutputsPage() {
                   <div style={{ fontWeight: 600, color: 'var(--ink)', marginBottom: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{o.title}</div>
                   <div style={{ fontFamily: 'var(--mono)', fontSize: 11.5, color: 'var(--ink-faint)' }}>
                     {o.output_type} · {formatDate(o.created_at)}
+                    {o.is_expired ? ' · expired' : o.is_permanent ? ' · permanent' : ''}
                   </div>
                 </div>
-              </div>
+                <Icon name="arrowUR" style={{ width: 16, height: 16, color: 'var(--ink-faint)', flex: 'none' }} />
+              </a>
             ))}
           </div>
         )}

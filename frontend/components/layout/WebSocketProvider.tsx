@@ -33,6 +33,8 @@ export function WebSocketProvider({ userId, children }: WebSocketProviderProps) 
           label: event.output_type_label,
           isPermanent: event.is_permanent,
           expiresAt: event.expires_at,
+          content: event.content,
+          citations: event.citations ?? [],
         })
         useProgressStore.getState().clear()
       }

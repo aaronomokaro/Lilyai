@@ -165,6 +165,71 @@ async def format_output(
     return await anthropic_breaker.call(_call)
 
 
+def _as_int(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return value
+
+
+def build_output_citations(content: str, chunks: List[dict]) -> List[dict]:
+    """
+    Citations for an output, from the [Document: X, Page: N, Chunk: N] marks in
+    its text (same source as normal answers), enriched with document_id and the
+    chunk text from the retrieved chunks so the frontend can show and link
+    sources. Deduplicated, in order of first appearance.
+    """
+    from app.services.claude_service import extract_citations
+
+    by_key = {
+        (c.get("filename"), _as_int(c.get("page_number")), _as_int(c.get("chunk_index"))): c
+        for c in chunks
+    }
+    citations, seen = [], set()
+    for cit in extract_citations(content):
+        key = (cit["filename"], _as_int(cit["page_number"]), _as_int(cit["chunk_index"]))
+        if key in seen:
+            continue
+        seen.add(key)
+        chunk = by_key.get(key, {})
+        citations.append(
+            {
+                "filename": key[0],
+                "page_number": key[1],
+                "chunk_index": key[2],
+                "document_id": chunk.get("document_id"),
+                "text": (chunk.get("content") or "")[:500],
+            }
+        )
+    return citations
+
+
+def save_output_turns(conversation_id: str, request: str, content: str, db: Session) -> None:
+    """Record the request and the generated output as a conversation exchange."""
+    from app.models.conversation import ConversationTurn
+
+    conv_id = uuid.UUID(conversation_id)
+    turn_count = (
+        db.query(ConversationTurn)
+        .filter(ConversationTurn.conversation_id == conv_id)
+        .count()
+    )
+    db.add(
+        ConversationTurn(
+            conversation_id=conv_id, role="user", content=request, turn_index=turn_count
+        )
+    )
+    db.add(
+        ConversationTurn(
+            conversation_id=conv_id,
+            role="assistant",
+            content=content,
+            turn_index=turn_count + 1,
+        )
+    )
+    db.commit()
+
+
 async def store_output(
     formatted_content: str,
     output_type: str,
@@ -172,6 +237,8 @@ async def store_output(
     organisation_id: Optional[str],
     tier: str,
     db: Session,
+    citations: Optional[List[dict]] = None,
+    conversation_id: Optional[str] = None,
 ) -> dict:
     output_id = uuid.uuid4()
     org_id = organisation_id if organisation_id else user_id
@@ -202,13 +269,17 @@ async def store_output(
         id=output_id,
         user_id=UUID(user_id),
         organisation_id=UUID(organisation_id) if organisation_id else None,
+        conversation_id=UUID(conversation_id) if conversation_id else None,
         output_type=output_type,
         format="txt",
         s3_key=s3_key,
         status="ready",
         is_permanent=is_permanent,
         expires_at=expires_at,
-        output_metadata={"output_type_label": OUTPUT_TYPES.get(output_type, "Report")},
+        output_metadata={
+            "output_type_label": OUTPUT_TYPES.get(output_type, "Report"),
+            "citations": citations or [],
+        },
     )
     db.add(output_record)
     db.commit()
@@ -231,8 +302,10 @@ async def generate_output(
     db: Session,
     tier: str = "starter",
     source_material: Optional[str] = None,
+    conversation_id: Optional[str] = None,
 ) -> dict:
     output_type = await detect_output_type_with_fallback(request)
+    chunks: List[dict] = []
 
     await manager.send_to_user(
         user_id=user_id,
@@ -268,6 +341,7 @@ async def generate_output(
         for chunk in chunks:
             meta = chunk_metadata.get(chunk["chunk_id"], {})
             chunk["page_number"] = meta.get("page_number")
+            chunk["chunk_index"] = meta.get("chunk_index")
             chunk["filename"] = doc_filenames.get(chunk["document_id"], "Unknown")
 
         source_material = "\n\n".join(
@@ -275,6 +349,8 @@ async def generate_output(
                 f"<source_chunk>\n"
                 f"<filename>{c.get('filename', 'Unknown')}</filename>\n"
                 f"<page>{c.get('page_number', 'N/A')}</page>\n"
+                # The real chunk index, so citations can cite it instead of guessing.
+                f"<chunk>{c.get('chunk_index', 'N/A')}</chunk>\n"
                 f"<content>{c['content']}</content>\n"
                 f"</source_chunk>"
                 for c in chunks
@@ -282,7 +358,9 @@ async def generate_output(
         )
 
     formatted_content = await format_output(output_type, source_material)
+    citations = build_output_citations(formatted_content, chunks)
 
+    # Every generated output is always kept in Outputs...
     output_info = await store_output(
         formatted_content=formatted_content,
         output_type=output_type,
@@ -290,8 +368,21 @@ async def generate_output(
         organisation_id=organisation_id,
         tier=tier,
         db=db,
+        citations=citations,
+        conversation_id=conversation_id,
     )
 
+    # ...and is also the answer in the conversation, so history and
+    # follow-up questions see it like any other response.
+    if conversation_id:
+        save_output_turns(
+            conversation_id=conversation_id,
+            request=request,
+            content=formatted_content,
+            db=db,
+        )
+
+    # The chat renders the full text straight from this event.
     await manager.send_to_user(
         user_id=user_id,
         message={
@@ -300,6 +391,8 @@ async def generate_output(
             "output_type_label": output_info["output_type_label"],
             "is_permanent": output_info["is_permanent"],
             "expires_at": output_info["expires_at"],
+            "content": formatted_content,
+            "citations": citations,
         },
     )
 

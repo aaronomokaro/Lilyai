@@ -1,4 +1,4 @@
-import type { Document, QueryRequest, QueryResult, UsageStats, Output, Tag, Conversation, ConversationTurn, IntegrationStatus } from '@/types/api'
+import type { Document, QueryRequest, QueryResult, UsageStats, Output, OutputDetail, Tag, Conversation, ConversationTurn, IntegrationStatus } from '@/types/api'
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL
 
@@ -97,6 +97,11 @@ export const tags = {
 // Outputs
 export const outputs = {
   list: () => request<Output[]>('/outputs'),
+  get: (id: string) => request<OutputDetail>(`/outputs/${id}`),
+  downloadUrl: (id: string) =>
+    request<{ output_id: string; download_url: string; expires_in_seconds: number }>(
+      `/outputs/${id}/download`,
+    ),
 }
 
 // Integrations

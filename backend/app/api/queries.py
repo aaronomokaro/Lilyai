@@ -156,4 +156,13 @@ async def ask_question(
             "message": result["message"],
         }
 
-    return {"status": "completed", "intent": result.get("intent")}
+    response = {"status": "completed", "intent": result.get("intent")}
+
+    # Output path: let the client fetch the generated output if it missed the
+    # output_ready WebSocket event.
+    workflow_result = result.get("result")
+    output_id = workflow_result.get("output_id") if isinstance(workflow_result, dict) else None
+    if output_id:
+        response["output_id"] = output_id
+
+    return response

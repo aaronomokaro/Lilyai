@@ -53,14 +53,26 @@ export interface QueryResult {
   intent?: string
   requires_confirmation?: boolean
   message?: string
+  output_id?: string // set when the request generated an output
 }
 
+// GET /outputs list item
 export interface Output {
   id: string
   title: string
   output_type: string
-  content: string
+  format: string
+  status: string
+  is_permanent: boolean
+  expires_at: string | null
+  is_expired: boolean
   created_at: string
+}
+
+// GET /outputs/{id} - adds the full text and its citations
+export interface OutputDetail extends Output {
+  content: string
+  citations: Citation[]
 }
 
 export interface UsageStats {
@@ -78,11 +90,12 @@ export interface UsageStats {
 }
 
 export interface Citation {
-  document_id: string
+  // Absent when the backend couldn't match the mark to a retrieved chunk
+  document_id?: string | null
   filename: string
   page_number: number
   chunk_index: number
-  text: string
+  text?: string
 }
 
 export interface IntegrationState {
@@ -108,4 +121,6 @@ export type WsEvent =
       output_type_label: string
       is_permanent: boolean
       expires_at: string | null
+      content: string
+      citations: Citation[]
     }
