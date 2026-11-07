@@ -26,20 +26,43 @@ export interface Collection {
   created_at: string
 }
 
+// GET /conversations list item (only conversations with saved turns)
 export interface Conversation {
   id: string
-  title: string | null
+  title: string
   status: string
+  turn_count: number
   created_at: string
-  updated_at: string
+  updated_at: string // last activity
 }
 
+// Which path produced an exchange
+export type TurnIntent =
+  | 'query' | 'generate_output' | 'risk_analysis' | 'extract_clauses'
+  | 'compare_versions' | 'aggregate_data' | 'generate_references'
+
+// One turn from GET /conversations/{id}/messages
 export interface ConversationTurn {
   id: string
   role: 'user' | 'assistant'
   content: string
   turn_index: number
+  intent: TurnIntent | null
+  is_summary: boolean
   created_at: string
+  citations?: Citation[] // assistant turns
+  output?: {             // assistant turns that produced a saved Output
+    id: string
+    label: string
+    is_permanent: boolean
+    expires_at: string | null
+  }
+}
+
+export interface ConversationMessages {
+  conversation_id: string
+  title: string | null
+  messages: ConversationTurn[]
 }
 
 export interface QueryRequest {
@@ -51,6 +74,7 @@ export interface QueryRequest {
 export interface QueryResult {
   status: string
   intent?: string
+  conversation_id?: string // continue this conversation with follow-ups
   requires_confirmation?: boolean
   message?: string
   output_id?: string // set when the request generated an output

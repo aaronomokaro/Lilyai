@@ -29,7 +29,9 @@ export function AppShell({ children, userName, orgName, initials }: AppShellProp
 
   const title =
     TITLE_MAP[pathname] ??
-    (pathname.startsWith('/documents/') ? 'Document' : 'LilyAI')
+    (pathname.startsWith('/documents/') ? 'Document'
+      : pathname.startsWith('/query/') ? 'Ask LilyAI'
+      : 'LilyAI')
 
   function toggleTheme() {
     const next = theme === 'light' ? 'dark' : 'light'

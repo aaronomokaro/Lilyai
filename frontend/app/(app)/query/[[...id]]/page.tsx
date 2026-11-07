@@ -1,16 +1,17 @@
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, useParams } from 'next/navigation'
 import { Icon } from '@/components/ui/Icon'
 import { Seal } from '@/components/ui/Seal'
 import { DocThumb } from '@/components/ui/DocThumb'
 import { CitationMark, CitedText } from '@/components/ui/CitationMark'
 import { useStreamStore, type ReadyOutput } from '@/stores/streamStore'
 import { useProgressStore } from '@/stores/progressStore'
-import { documents as docsApi, queries as queriesApi, outputs as outputsApi } from '@/lib/api'
+import { documents as docsApi, queries as queriesApi, outputs as outputsApi, conversations as conversationsApi } from '@/lib/api'
+import { useConversationStore } from '@/stores/conversationStore'
 import { formatDateTime } from '@/lib/datetime'
-import type { Document, Citation } from '@/types/api'
+import type { Document, Citation, ConversationTurn } from '@/types/api'
 
 const STEP_LABELS: Record<string, string> = {
   classified:            'Intent classified',
@@ -18,6 +19,10 @@ const STEP_LABELS: Record<string, string> = {
   running_risk_analysis: 'Analysing risks…',
   generating_output:     'Generating output…',
   formatting:            'Formatting output…',
+  extracting_clauses:    'Extracting clauses…',
+  comparing_versions:    'Comparing versions…',
+  aggregating_data:      'Aggregating data…',
+  generating_references: 'Building reference list…',
 }
 
 interface Message {
@@ -37,6 +42,23 @@ function outputMessage(o: ReadyOutput): Message {
     text: o.content,
     citations: o.citations,
     output: { id: o.id, label: o.label, isPermanent: o.isPermanent, expiresAt: o.expiresAt },
+  }
+}
+
+// A saved turn as a chat message. Every path (query, output, risk analysis,
+// extraction, comparison, aggregation, references) is stored the same way, so
+// one mapping reopens them all: text + citations, plus the Outputs link for
+// output turns.
+function turnMessage(t: ConversationTurn): Message {
+  if (t.role === 'user') return { role: 'user', text: t.content }
+  return {
+    role: 'ai',
+    text: t.content,
+    citations: t.citations ?? [],
+    output: t.output && {
+      id: t.output.id, label: t.output.label,
+      isPermanent: t.output.is_permanent, expiresAt: t.output.expires_at,
+    },
   }
 }
 
@@ -63,12 +85,25 @@ function ContextDoc({ doc, active, onToggle, onClick }: { doc: Document; active:
 
 export default function QueryPage() {
   const router = useRouter()
+  // /query is a new conversation; /query/<id> reopens one.
+  const params = useParams<{ id?: string[] }>()
+  const routeId = params.id?.[0]
   const [availableDocs, setAvailableDocs] = useState<Document[]>([])
   const [activeDocs, setActiveDocs] = useState<Set<string>>(new Set())
   const [messages, setMessages] = useState<Message[]>([])
   const [draft, setDraft] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  const [conversationId] = useState<string | undefined>()
+  const [conversationId, setConversationId] = useState<string | undefined>()
+  const [loadingHistory, setLoadingHistory] = useState(false)
+  const [historyError, setHistoryError] = useState<string | null>(null)
+  // The conversation whose messages are on screen (undefined = new). Lets the
+  // route effect tell "URL caught up with the conversation we just started"
+  // apart from "user opened a different conversation".
+  const shownIdRef = useRef<string | undefined>(undefined)
+  // Bumped on every conversation switch, so a request still in flight for the
+  // previous conversation doesn't write into the new one.
+  const epochRef = useRef(0)
+  const conversationsChanged = useConversationStore(s => s.changed)
   const taRef = useRef<HTMLTextAreaElement>(null)
   const convRef = useRef<HTMLDivElement>(null)
 
@@ -83,6 +118,32 @@ export default function QueryPage() {
       setActiveDocs(new Set(ready.map(d => d.id)))
     }).catch(() => {})
   }, [])
+
+  // Load the conversation in the URL, or reset for a new one ("New query").
+  useEffect(() => {
+    if (routeId === shownIdRef.current) return
+    shownIdRef.current = routeId
+    const epoch = ++epochRef.current
+
+    clearStream()
+    clearProgress()
+    setSubmitting(false)
+    setDraft('')
+    setHistoryError(null)
+    setConversationId(routeId)
+    setMessages([])
+
+    if (!routeId) { setLoadingHistory(false); return }
+
+    setLoadingHistory(true)
+    conversationsApi.messages(routeId)
+      .then(r => { if (epoch === epochRef.current) setMessages(r.messages.map(turnMessage)) })
+      .catch(e => {
+        if (epoch !== epochRef.current) return
+        setHistoryError(/^API 404/.test(errMsg(e)) ? 'This conversation could not be found.' : 'Could not load this conversation. Please try again.')
+      })
+      .finally(() => { if (epoch === epochRef.current) setLoadingHistory(false) })
+  }, [routeId, clearStream, clearProgress])
 
   // Scroll to bottom when new content arrives
   useEffect(() => {
@@ -123,7 +184,8 @@ export default function QueryPage() {
 
   async function send() {
     const text = draft.trim()
-    if (!text || submitting) return
+    if (!text || composerLocked) return
+    const epoch = epochRef.current
 
     clearStream()
     clearProgress()
@@ -143,6 +205,18 @@ export default function QueryPage() {
         conversation_id: conversationId,
         document_ids: Array.from(activeDocs),
       })
+      // The user opened another conversation while this was running.
+      if (epoch !== epochRef.current) return
+
+      // First answer of a new conversation: keep its id so follow-ups continue
+      // it, and move the URL to /query/<id> without remounting the page.
+      if (result.conversation_id && result.conversation_id !== conversationId) {
+        setConversationId(result.conversation_id)
+        shownIdRef.current = result.conversation_id
+        window.history.replaceState(null, '', `/query/${result.conversation_id}`)
+      }
+      // New title / last-activity order for the sidebar's Recent list.
+      conversationsChanged()
 
       if (result.requires_confirmation) {
         setMessages(prev => [
@@ -167,6 +241,7 @@ export default function QueryPage() {
             })
           } catch {}
         }
+        if (epoch !== epochRef.current) return
         setMessages(prev => {
           const last = prev[prev.length - 1]
           return last?.role === 'ai' && !last.text ? [...prev.slice(0, -1), fallback] : prev
@@ -191,6 +266,7 @@ export default function QueryPage() {
         setSubmitting(false)
       }
     } catch (e) {
+      if (epoch !== epochRef.current) return
       setMessages(prev => [
         ...prev.slice(0, -1),
         { role: 'ai', text: `Error: ${errMsg(e)}` },
@@ -218,6 +294,9 @@ export default function QueryPage() {
       return next
     })
   }
+
+  // No asking while a conversation is loading, or into one that failed to load.
+  const composerLocked = submitting || loadingHistory || !!historyError
 
   const activeCount = activeDocs.size
   const readyDocs = availableDocs.filter(d => d.status === 'ready')
@@ -263,7 +342,18 @@ export default function QueryPage() {
       <div className="answer-panel">
         <div className="conv" ref={convRef}>
           <div className="conv-inner">
-            {messages.length === 0 ? (
+            {loadingHistory ? (
+              <div style={{ textAlign: 'center', paddingTop: 72, fontFamily: 'var(--mono)', fontSize: 12, color: 'var(--ink-faint)' }}>
+                Loading conversation…
+              </div>
+            ) : historyError ? (
+              <div style={{ textAlign: 'center', paddingTop: 72, color: 'var(--ink-faint)' }}>
+                <p style={{ fontSize: 15, fontWeight: 600, color: 'var(--ink)' }}>{historyError}</p>
+                <p style={{ fontSize: 13.5, marginTop: 8 }}>
+                  <span className="link" style={{ cursor: 'pointer' }} onClick={() => router.push('/query')}>Start a new query →</span>
+                </p>
+              </div>
+            ) : messages.length === 0 ? (
               <div style={{ textAlign: 'center', paddingTop: 72, color: 'var(--ink-faint)' }}>
                 <div style={{ display: 'inline-flex' }}><Seal size={44} /></div>
                 <p style={{ fontSize: 17, marginTop: 20, fontWeight: 600, color: 'var(--ink)' }}>
@@ -370,9 +460,9 @@ export default function QueryPage() {
                 value={draft}
                 onInput={onInput}
                 onKeyDown={onKey}
-                disabled={submitting}
+                disabled={composerLocked}
               />
-              <button className="send-btn" disabled={!draft.trim() || submitting} onClick={send}>
+              <button className="send-btn" disabled={!draft.trim() || composerLocked} onClick={send}>
                 <Icon name="send" />
               </button>
             </div>
