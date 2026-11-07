@@ -99,8 +99,22 @@ class ConversationTurn(Base):
         nullable=True,
         index=True,
     )
+    # Set on assistant turns produced by output generation; the turn's content
+    # is the output text, and this links to the saved Output.
+    output_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("outputs.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     role = Column(String(20), nullable=False)
     content = Column(Text, nullable=False)
     turn_index = Column(Integer, nullable=False)
     is_summary = Column(Boolean, nullable=False, default=False)
+    # Which path produced this exchange (query, risk_analysis, generate_output,
+    # extract_clauses, compare_versions, aggregate_data, generate_references).
+    intent = Column(String(50), nullable=True)
+    # Citations for assistant turns, stored on the turn so every path reopens
+    # the same way.
+    citations = Column(JSONB, nullable=False, default=list, server_default="[]")
     created_at = Column(DateTime, nullable=False, server_default=func.now())

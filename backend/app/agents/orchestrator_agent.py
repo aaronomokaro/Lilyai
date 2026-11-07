@@ -300,10 +300,43 @@ async def _run_query_workflow(
     return {"intent": "query", "status": "completed", "result": answer}
 
 
+def _finish_workflow(intent, request, conversation_id, result, text, chunks, db):
+    """
+    The shared ending for the non-streaming workflows (risk analysis,
+    extraction, comparison, aggregation, references): build citations from the
+    answer text, save the exchange to the conversation, and return the answer
+    so the HTTP response can deliver it - the same answer/citations shape the
+    query path returns.
+    """
+    from app.services.conversation_service import build_citations, save_exchange
+
+    if isinstance(result, dict) and result.get("error"):
+        text, chunks = result["error"], []
+
+    text = (text or "").strip() or "No result was produced for this request."
+    citations = build_citations(text, chunks or [])
+
+    save_exchange(
+        db=db,
+        conversation_id=conversation_id,
+        question=request,
+        answer=text,
+        intent=intent,
+        citations=citations,
+    )
+
+    return {
+        "intent": intent,
+        "status": "completed",
+        "result": {"answer": text, "citations": citations},
+    }
+
+
 async def _run_risk_workflow(
     request, user_id, conversation_id, organisation_id, document_ids, db
 ):
     from app.agents.risk_analysis_agent import analyse_risks
+    from app.services.conversation_service import format_risk_findings
 
     await manager.send_to_user(
         user_id=user_id,
@@ -318,7 +351,11 @@ async def _run_risk_workflow(
         db=db,
     )
 
-    return {"intent": "risk_analysis", "status": "completed", "result": result}
+    # Findings are structured; render them as answer text with citation marks.
+    return _finish_workflow(
+        "risk_analysis", request, conversation_id, result,
+        text=format_risk_findings(result), chunks=result.get("chunks"), db=db,
+    )
 
 
 async def _run_output_workflow(
@@ -364,7 +401,10 @@ async def _run_extraction_workflow(
         db=db,
     )
 
-    return {"intent": "extract_clauses", "status": "completed", "result": result}
+    return _finish_workflow(
+        "extract_clauses", request, conversation_id, result,
+        text=result.get("result"), chunks=result.get("chunks"), db=db,
+    )
 
 
 async def _run_comparison_workflow(
@@ -385,7 +425,10 @@ async def _run_comparison_workflow(
         db=db,
     )
 
-    return {"intent": "compare_versions", "status": "completed", "result": result}
+    return _finish_workflow(
+        "compare_versions", request, conversation_id, result,
+        text=result.get("result"), chunks=result.get("chunks"), db=db,
+    )
 
 
 async def _run_aggregation_workflow(
@@ -406,7 +449,10 @@ async def _run_aggregation_workflow(
         db=db,
     )
 
-    return {"intent": "aggregate_data", "status": "completed", "result": result}
+    return _finish_workflow(
+        "aggregate_data", request, conversation_id, result,
+        text=result.get("result"), chunks=result.get("chunks"), db=db,
+    )
 
 
 async def _run_reference_workflow(
@@ -419,12 +465,17 @@ async def _run_reference_workflow(
         message={"event": "orchestrator_progress", "step": "generating_references"},
     )
 
+    # run_reference_list works from document metadata and takes no request
+    # text (passing request= raised a TypeError).
     result = await run_reference_list(
-        request=request,
         user_id=user_id,
         organisation_id=organisation_id,
         document_ids=document_ids,
         db=db,
     )
 
-    return {"intent": "generate_references", "status": "completed", "result": result}
+    # A reference list cites documents, not chunks, so it has no chunk citations.
+    return _finish_workflow(
+        "generate_references", request, conversation_id, result,
+        text=result.get("result"), chunks=[], db=db,
+    )

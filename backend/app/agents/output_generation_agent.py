@@ -9,6 +9,11 @@ from sqlalchemy.orm import Session
 from app.core.circuit_breaker import anthropic_breaker
 from app.core.config import get_settings
 from app.models.output import Output
+from app.services.conversation_service import (
+    build_citations,
+    enrich_chunks,
+    save_exchange,
+)
 from app.services.s3_service import build_s3_key, upload_document
 from app.services.websocket_service import manager
 
@@ -165,71 +170,6 @@ async def format_output(
     return await anthropic_breaker.call(_call)
 
 
-def _as_int(value):
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return value
-
-
-def build_output_citations(content: str, chunks: List[dict]) -> List[dict]:
-    """
-    Citations for an output, from the [Document: X, Page: N, Chunk: N] marks in
-    its text (same source as normal answers), enriched with document_id and the
-    chunk text from the retrieved chunks so the frontend can show and link
-    sources. Deduplicated, in order of first appearance.
-    """
-    from app.services.claude_service import extract_citations
-
-    by_key = {
-        (c.get("filename"), _as_int(c.get("page_number")), _as_int(c.get("chunk_index"))): c
-        for c in chunks
-    }
-    citations, seen = [], set()
-    for cit in extract_citations(content):
-        key = (cit["filename"], _as_int(cit["page_number"]), _as_int(cit["chunk_index"]))
-        if key in seen:
-            continue
-        seen.add(key)
-        chunk = by_key.get(key, {})
-        citations.append(
-            {
-                "filename": key[0],
-                "page_number": key[1],
-                "chunk_index": key[2],
-                "document_id": chunk.get("document_id"),
-                "text": (chunk.get("content") or "")[:500],
-            }
-        )
-    return citations
-
-
-def save_output_turns(conversation_id: str, request: str, content: str, db: Session) -> None:
-    """Record the request and the generated output as a conversation exchange."""
-    from app.models.conversation import ConversationTurn
-
-    conv_id = uuid.UUID(conversation_id)
-    turn_count = (
-        db.query(ConversationTurn)
-        .filter(ConversationTurn.conversation_id == conv_id)
-        .count()
-    )
-    db.add(
-        ConversationTurn(
-            conversation_id=conv_id, role="user", content=request, turn_index=turn_count
-        )
-    )
-    db.add(
-        ConversationTurn(
-            conversation_id=conv_id,
-            role="assistant",
-            content=content,
-            turn_index=turn_count + 1,
-        )
-    )
-    db.commit()
-
-
 async def store_output(
     formatted_content: str,
     output_type: str,
@@ -319,10 +259,6 @@ async def generate_output(
     if not source_material:
         from app.agents.retrieval_agent import retrieve
         from app.services.query_classifier import QueryType
-        from app.services.query_service import (
-            get_chunk_metadata,
-            get_document_filenames,
-        )
 
         chunks, _, _ = await retrieve(
             question=request,
@@ -333,16 +269,7 @@ async def generate_output(
             document_ids=document_ids,
         )
 
-        chunk_ids = [c["chunk_id"] for c in chunks]
-        document_id_list = list(set([c["document_id"] for c in chunks]))
-        chunk_metadata = get_chunk_metadata(chunk_ids, db)
-        doc_filenames = get_document_filenames(document_id_list, db)
-
-        for chunk in chunks:
-            meta = chunk_metadata.get(chunk["chunk_id"], {})
-            chunk["page_number"] = meta.get("page_number")
-            chunk["chunk_index"] = meta.get("chunk_index")
-            chunk["filename"] = doc_filenames.get(chunk["document_id"], "Unknown")
+        enrich_chunks(chunks, db)
 
         source_material = "\n\n".join(
             [
@@ -358,7 +285,7 @@ async def generate_output(
         )
 
     formatted_content = await format_output(output_type, source_material)
-    citations = build_output_citations(formatted_content, chunks)
+    citations = build_citations(formatted_content, chunks)
 
     # Every generated output is always kept in Outputs...
     output_info = await store_output(
@@ -375,11 +302,14 @@ async def generate_output(
     # ...and is also the answer in the conversation, so history and
     # follow-up questions see it like any other response.
     if conversation_id:
-        save_output_turns(
-            conversation_id=conversation_id,
-            request=request,
-            content=formatted_content,
+        save_exchange(
             db=db,
+            conversation_id=conversation_id,
+            question=request,
+            answer=formatted_content,
+            intent="generate_output",
+            citations=citations,
+            output_id=output_info["output_id"],
         )
 
     # The chat renders the full text straight from this event.

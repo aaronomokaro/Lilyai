@@ -249,17 +249,9 @@ async def analyse_risks(
     )
 
     # Enrich chunks with metadata
-    from app.services.query_service import get_chunk_metadata, get_document_filenames
+    from app.services.conversation_service import enrich_chunks
 
-    chunk_ids = [c["chunk_id"] for c in chunks]
-    document_id_list = list(set([c["document_id"] for c in chunks]))
-    chunk_metadata = get_chunk_metadata(chunk_ids, db)
-    doc_filenames = get_document_filenames(document_id_list, db)
-
-    for chunk in chunks:
-        meta = chunk_metadata.get(chunk["chunk_id"], {})
-        chunk["page_number"] = meta.get("page_number")
-        chunk["filename"] = doc_filenames.get(chunk["document_id"], "Unknown")
+    enrich_chunks(chunks, db)
 
     # Run sub-agents in parallel
     tasks = []
@@ -304,4 +296,6 @@ async def analyse_risks(
         "risk_types_checked": risk_types,
         "failed_agents": failed_agents,
         "total_findings": len(cleaned_findings),
+        # The analysed chunks, so citations in the findings can be enriched.
+        "chunks": chunks,
     }

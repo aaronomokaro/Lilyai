@@ -7,7 +7,7 @@ from app.agents.retrieval_agent import retrieve
 from app.core.circuit_breaker import anthropic_breaker
 from app.core.config import get_settings
 from app.services.query_classifier import QueryType
-from app.services.query_service import get_chunk_metadata, get_document_filenames
+from app.services.conversation_service import enrich_chunks
 
 settings = get_settings()
 
@@ -148,15 +148,7 @@ async def run_review_extraction(
         document_ids=document_ids,
     )
 
-    chunk_ids = [c["chunk_id"] for c in chunks]
-    document_id_list = list(set([c["document_id"] for c in chunks]))
-    chunk_metadata = get_chunk_metadata(chunk_ids, db)
-    doc_filenames = get_document_filenames(document_id_list, db)
-
-    for chunk in chunks:
-        meta = chunk_metadata.get(chunk["chunk_id"], {})
-        chunk["page_number"] = meta.get("page_number")
-        chunk["filename"] = doc_filenames.get(chunk["document_id"], "Unknown")
+    enrich_chunks(chunks, db)
 
     context = "\n\n".join(
         [
@@ -193,6 +185,7 @@ async def run_review_extraction(
         "workflow": "review_extraction",
         "result": result,
         "chunks_used": len(chunks),
+        "chunks": chunks,
     }
 
 
@@ -228,10 +221,17 @@ async def run_version_comparison(
         document_ids=[document_ids[1]],
     )
 
+    # Filenames and page numbers let the model cite real sources:
+    # [Document: filename, Page: N, Chunk: N].
+    enrich_chunks(v1_chunks, db)
+    enrich_chunks(v2_chunks, db)
+
     def format_chunks(chunks):
         return "\n\n".join(
             [
-                f"<chunk>\n<page>{c.get('page_number', 'N/A')}</page>\n"
+                f"<chunk>\n"
+                f"<filename>{c.get('filename', 'Unknown')}</filename>\n"
+                f"<page>{c.get('page_number', 'N/A')}</page>\n"
                 f"<chunk_index>{c['chunk_index']}</chunk_index>\n"
                 f"<content>{c['content']}</content>\n</chunk>"
                 for c in chunks
@@ -257,7 +257,11 @@ async def run_version_comparison(
         return response.content[0].text
 
     result = await anthropic_breaker.call(_call)
-    return {"workflow": "version_comparison", "result": result}
+    return {
+        "workflow": "version_comparison",
+        "result": result,
+        "chunks": v1_chunks + v2_chunks,
+    }
 
 
 async def run_data_aggregation(
@@ -276,15 +280,7 @@ async def run_data_aggregation(
         document_ids=document_ids,
     )
 
-    chunk_ids = [c["chunk_id"] for c in chunks]
-    document_id_list = list(set([c["document_id"] for c in chunks]))
-    chunk_metadata = get_chunk_metadata(chunk_ids, db)
-    doc_filenames = get_document_filenames(document_id_list, db)
-
-    for chunk in chunks:
-        meta = chunk_metadata.get(chunk["chunk_id"], {})
-        chunk["page_number"] = meta.get("page_number")
-        chunk["filename"] = doc_filenames.get(chunk["document_id"], "Unknown")
+    enrich_chunks(chunks, db)
 
     context = "\n\n".join(
         [
@@ -321,6 +317,7 @@ async def run_data_aggregation(
         "workflow": "data_aggregation",
         "result": result,
         "chunks_used": len(chunks),
+        "chunks": chunks,
     }
 
 

@@ -7,7 +7,8 @@ from app.core.config import get_settings
 from app.models.agent import AgentTrajectory
 from app.models.conversation import Conversation, ConversationTurn, Query
 from app.models.document import Document
-from app.services.claude_service import extract_citations, generate_answer
+from app.services.claude_service import generate_answer
+from app.services.conversation_service import build_citations, save_exchange
 from app.services.query_classifier import classify_query
 from app.services.websocket_service import manager
 
@@ -176,42 +177,25 @@ async def process_query(
         )
         yield token
 
-    # Step 10 - extract citations and update query record
-    citations = extract_citations(full_answer)
+    # Step 10 - citations (enriched with document_id and source text, the same
+    # shape every path stores) and update the query record
+    citations = build_citations(full_answer, merged_chunks)
 
     query_record.answer = full_answer
     query_record.citations = citations
     query_record.status = "completed"
     db.commit()
 
-    # Step 11 - store conversation turns
-    turn_count = (
-        db.query(ConversationTurn)
-        .filter(ConversationTurn.conversation_id == conversation_id)
-        .count()
+    # Step 11 - store the exchange as conversation turns
+    save_exchange(
+        db=db,
+        conversation_id=conversation_id,
+        question=question,
+        answer=full_answer,
+        intent="query",
+        citations=citations,
+        query_id=query_record.id,
     )
-
-    db.add(
-        ConversationTurn(
-            conversation_id=conversation_id,
-            query_id=query_record.id,
-            role="user",
-            content=question,
-            turn_index=turn_count,
-        )
-    )
-
-    db.add(
-        ConversationTurn(
-            conversation_id=conversation_id,
-            query_id=query_record.id,
-            role="assistant",
-            content=full_answer,
-            turn_index=turn_count + 1,
-        )
-    )
-
-    db.commit()
 
     if result is not None:
         result.update(

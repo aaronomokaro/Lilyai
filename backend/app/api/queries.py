@@ -156,18 +156,25 @@ async def ask_question(
             "message": result["message"],
         }
 
-    response = {"status": "completed", "intent": result.get("intent")}
+    # conversation_id lets the client continue this conversation with
+    # follow-up questions (and open it at /query/{id}).
+    response = {
+        "status": "completed",
+        "intent": result.get("intent"),
+        "conversation_id": str(conversation.id),
+    }
 
-    # Output path: let the client fetch the generated output if it missed the
-    # output_ready WebSocket event.
     workflow_result = result.get("result")
-    output_id = workflow_result.get("output_id") if isinstance(workflow_result, dict) else None
-    if output_id:
-        response["output_id"] = output_id
+    if isinstance(workflow_result, dict):
+        # Output path: the client fetches the stored output if it missed the
+        # output_ready WebSocket event.
+        if workflow_result.get("output_id"):
+            response["output_id"] = workflow_result["output_id"]
 
-    # Query path: include the full answer so the client can show it if it
-    # missed the query_token/query_complete WebSocket events.
-    if result.get("intent") == "query" and isinstance(workflow_result, dict):
+        # Every other path: the full answer and citations. The query path also
+        # streams over the WebSocket, so this is its fallback; the workflow
+        # paths (risk, extraction, comparison, aggregation, references) are
+        # delivered only here.
         for key in ("query_id", "answer", "citations"):
             if key in workflow_result:
                 response[key] = workflow_result[key]
