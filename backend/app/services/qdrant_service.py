@@ -169,6 +169,98 @@ async def search_chunks(
     ]
 
 
+# --------------------------------------------------------------------------- #
+# Official UK law library
+#
+# A separate collection for public legislation and HMRC guidance. It holds no
+# user or organisation data, so it has no user_id / organisation_id fields and
+# is never mixed into document_chunks, whose per-user filtering is unchanged.
+# Same vector size and distance as document_chunks so one query embedding
+# (voyage-3) can be used against both.
+# --------------------------------------------------------------------------- #
+
+LAW_LIBRARY_COLLECTION = "law_library"
+LAW_LIBRARY_INDEXED_FIELDS = ("source", "reference", "doc_key")
+
+
+def ensure_law_library_collection(client: QdrantClient = None) -> None:
+    client = client or get_qdrant_client()
+    names = [c.name for c in client.get_collections().collections]
+    if LAW_LIBRARY_COLLECTION not in names:
+        client.create_collection(
+            collection_name=LAW_LIBRARY_COLLECTION,
+            vectors_config=VectorParams(size=VECTOR_SIZE, distance=Distance.COSINE),
+        )
+    for field in LAW_LIBRARY_INDEXED_FIELDS:
+        try:
+            client.create_payload_index(
+                collection_name=LAW_LIBRARY_COLLECTION,
+                field_name=field,
+                field_schema=PayloadSchemaType.KEYWORD,
+            )
+        except Exception:
+            pass  # index already exists
+
+
+def get_law_payloads(client: QdrantClient, doc_key: str) -> dict:
+    """All stored payloads for one source document, keyed by point ID."""
+    found = {}
+    offset = None
+    while True:
+        points, offset = client.scroll(
+            collection_name=LAW_LIBRARY_COLLECTION,
+            scroll_filter=Filter(
+                must=[FieldCondition(key="doc_key", match=MatchValue(value=doc_key))]
+            ),
+            limit=256,
+            offset=offset,
+            with_payload=True,
+            with_vectors=False,
+        )
+        for p in points:
+            found[str(p.id)] = p.payload
+        if offset is None:
+            return found
+
+
+def upsert_law_points(
+    client: QdrantClient, points: List[dict], batch_size: int = 64
+) -> None:
+    """points: [{"id": str, "vector": [...], "payload": {...}}]"""
+    for i in range(0, len(points), batch_size):
+        batch = points[i : i + batch_size]
+        client.upsert(
+            collection_name=LAW_LIBRARY_COLLECTION,
+            points=[
+                PointStruct(id=p["id"], vector=p["vector"], payload=p["payload"])
+                for p in batch
+            ],
+        )
+
+
+def overwrite_law_payload(client: QdrantClient, point_id: str, payload: dict) -> None:
+    client.overwrite_payload(
+        collection_name=LAW_LIBRARY_COLLECTION, payload=payload, points=[point_id]
+    )
+
+
+def set_law_payload_fields(
+    client: QdrantClient, point_ids: List[str], fields: dict, batch_size: int = 256
+) -> None:
+    """Set the same payload fields (e.g. link_status) on many points, keeping the rest."""
+    for i in range(0, len(point_ids), batch_size):
+        client.set_payload(
+            collection_name=LAW_LIBRARY_COLLECTION,
+            payload=fields,
+            points=point_ids[i : i + batch_size],
+        )
+
+
+def delete_law_points(client: QdrantClient, point_ids: List[str]) -> None:
+    if point_ids:
+        client.delete(collection_name=LAW_LIBRARY_COLLECTION, points_selector=point_ids)
+
+
 def delete_document_chunks(document_id: str) -> None:
     client = get_qdrant_client()
     client.delete(
