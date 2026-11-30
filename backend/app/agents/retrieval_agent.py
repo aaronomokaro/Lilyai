@@ -14,6 +14,15 @@ from app.services.answer_sources import (
 from app.services.qdrant_service import search_chunks, search_law
 from app.services.query_classifier import QueryType
 from app.services.referenced_answers import dedupe_documents, merge_law_parts
+
+# Legislation pieces added to every law search, and how many legislation
+# candidates they are picked from. Measured on labelled questions
+# (biscuits, invoices, records, registration, children's clothes): the key
+# provision reached the model for 1/5 questions with no slots, 3/5 with one,
+# 5/5 with two. Raising the general law top_k (3 -> 5, 8, 10) changed
+# neither the guidance nor the legislation found, so it is left as it is.
+LEGISLATION_SLOTS = 2
+LEGISLATION_POOL = 8
 from app.services.rrf_service import reciprocal_rank_fusion, rrf_merge
 
 settings = get_settings()
@@ -190,7 +199,19 @@ async def search_sources(
     if searches_law(sources):
         semantic = await search_law(query_vector=query_vector, top_k=top_k)
         bm25 = bm25_search(query=query, chunks=semantic, top_k=top_k)
-        ranked_lists.append(reciprocal_rank_fusion(bm25, semantic, top_k=top_k))
+        law = reciprocal_rank_fusion(bm25, semantic, top_k=top_k)
+        # Guidance prose usually outranks the terse wording of the Acts, so
+        # legislation gets slots of its own (see LEGISLATION_SLOTS).
+        legislation = await search_law(
+            query_vector=query_vector,
+            top_k=LEGISLATION_POOL,
+            legislation_only=True,
+        )
+        leg_bm25 = bm25_search(query=query, chunks=legislation, top_k=LEGISLATION_POOL)
+        legislation = reciprocal_rank_fusion(
+            leg_bm25, legislation, top_k=LEGISLATION_POOL
+        )
+        ranked_lists.append(add_legislation(law, legislation, LEGISLATION_SLOTS))
 
     if searches_documents(sources):
         # Per-user search; row-level filtering in search_chunks is unchanged.
@@ -208,9 +229,24 @@ async def search_sources(
 
     if len(ranked_lists) == 1:
         return ranked_lists[0]
-    # "both": room for top_k from each source before the final cut, so one
-    # source can't crowd the other out just by being first in the list.
-    return rrf_merge(ranked_lists, top_k=top_k * 2)
+    # "both": each source keeps its own share (law: top_k plus its legislation
+    # slots; documents: top_k). RRF only interleaves them; nothing is cut, so
+    # documents can never crowd the law out or the reverse.
+    return rrf_merge(ranked_lists, top_k=sum(len(r) for r in ranked_lists))
+
+
+def add_legislation(law: List[dict], legislation: List[dict], slots: int) -> List[dict]:
+    """
+    The law results plus up to `slots` of the best legislation pieces not
+    already among them, so legislation reaches the model alongside the HMRC
+    guidance whenever the library has any. Whether a piece is relevant is
+    left to the model, which may cite a source only for what it says:
+    similarity scores can't tell (measured: the right Act provision for one
+    question scored lower than an unrelated regulation for another).
+    """
+    present = {c["chunk_id"] for c in law}
+    extra = [c for c in legislation if c["chunk_id"] not in present][:slots]
+    return law + extra
 
 
 async def iterative_retrieval(

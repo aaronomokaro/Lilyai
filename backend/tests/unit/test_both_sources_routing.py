@@ -95,8 +95,9 @@ async def test_both_retrieval_searches_law_and_only_the_selected_documents(
     async def embed(text):
         return [0.0]
 
-    async def search_law(query_vector, top_k):
-        law_calls.append(top_k)
+    async def search_law(query_vector, top_k, legislation_only=False):
+        if not legislation_only:
+            law_calls.append(top_k)
         return [
             {
                 "chunk_id": "law-1",

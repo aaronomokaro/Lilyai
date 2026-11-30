@@ -277,18 +277,37 @@ def delete_law_points(client: QdrantClient, point_ids: List[str]) -> None:
         client.delete(collection_name=LAW_LIBRARY_COLLECTION, points_selector=point_ids)
 
 
-async def search_law(query_vector: List[float], top_k: int = 5) -> List[dict]:
+# Payload "source" of legislation (Acts and SIs); HMRC guidance is "gov.uk".
+LEGISLATION_PUBLISHER = "legislation.gov.uk"
+
+
+async def search_law(
+    query_vector: List[float], top_k: int = 5, legislation_only: bool = False
+) -> List[dict]:
     """
     Semantic search over the law library. Public material only: there is no
     user or organisation filter because the collection holds no user data.
     Results use the same keys as search_chunks (chunk_id, content, score) so
     BM25 and RRF work on them unchanged, plus source="law" and the payload.
+    legislation_only: search only legislation (not HMRC guidance).
     """
+    query_filter = (
+        Filter(
+            must=[
+                FieldCondition(
+                    key="source", match=MatchValue(value=LEGISLATION_PUBLISHER)
+                )
+            ]
+        )
+        if legislation_only
+        else None
+    )
     client = get_async_qdrant_client()
     try:
         results = await client.search(
             collection_name=LAW_LIBRARY_COLLECTION,
             query_vector=query_vector,
+            query_filter=query_filter,
             limit=top_k,
             with_payload=True,
         )
