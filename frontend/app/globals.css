@@ -614,9 +614,11 @@ a { color: inherit; text-decoration: none; }
 .answer-text li::marker { color: var(--accent); }
 
 .cite { font-family: var(--mono); font-size: 0.66em; font-weight: 600; color: var(--accent); vertical-align: super; line-height: 0; cursor: pointer; padding: 0 1px; border-radius: 3px; transition: background .14s; position: relative; }
-.cite:hover { background: var(--accent-soft); }
-.cite .cite-pop { display: none; }
-.cite:hover .cite-pop { display: block; }
+.cite:hover, .cite.open { background: var(--accent-soft); }
+.cite:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Shown while open (see lib/citationPopover); an invisible strip covers the
+   gap between the number and the preview so the pointer can cross it. */
+.cite-pop::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 10px; }
 .cite-pop { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); width: 260px; background: var(--paper); border: 1px solid var(--line-strong); border-radius: var(--r-m); box-shadow: var(--sh-3); padding: 12px 13px; z-index: 20; text-align: left; cursor: default; white-space: normal; font-weight: 400; }
 .cite-pop .cp-doc { display: block; font-family: var(--mono); font-size: 10px; letter-spacing: 0.03em; text-transform: uppercase; color: var(--accent); margin-bottom: 6px; }
 .cite-pop .cp-quote { display: block; font-size: 12.5px; line-height: 1.5; color: var(--ink-soft); }

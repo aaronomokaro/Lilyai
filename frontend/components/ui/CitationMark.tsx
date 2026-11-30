@@ -1,7 +1,10 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import { PopoverController, type PopoverState } from '@/lib/citationPopover'
 import { MARK_RE, citationIndex } from '@/lib/citationNumbers'
 import type { Citation } from '@/types/api'
 
-// Citation marks in answer text, shown as numbered [n] with a hover popover.
+// Citation marks in answer text, shown as numbered [n] with a preview
+// (hover or focus to open, click to pin; see lib/citationPopover).
 // Numbering aligns with the Sources list (citation index).
 //  - [L1] / [D2]: referenced answers, matched to citations by id
 //  - [Document: X, Page: Y, Chunk: Z]: older answers, matched by location
@@ -57,10 +60,67 @@ export function SourceRow({ c, n, onOpen }: { c: Citation; n: number; onOpen: (i
   return <DocumentSourceRow c={c} n={n} onOpen={onOpen} />
 }
 
-function Popover({ c }: { c: Citation }) {
+// One citation number with its preview. Opening and closing follow
+// PopoverController: a short delay before closing so the pointer can reach
+// the preview, pinned open by a click, closed by Escape or a click outside.
+function Cite({ n, label, cited }: { n: number; label: string; cited: Citation }) {
+  const [state, setState] = useState<PopoverState>({ open: false, pinned: false })
+  const ref = useRef<HTMLSpanElement>(null)
+  // One controller for the component's lifetime (setState is stable).
+  const [c] = useState(() => new PopoverController(setState))
+  const popId = useId()
+
+  useEffect(() => () => c.dispose(), [c])
+
+  // While open: a click outside or Escape anywhere closes it.
+  useEffect(() => {
+    if (!state.open) return
+    function onPointerDown(e: PointerEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) c.dismiss()
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') c.dismiss()
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [state.open, c])
+
+  // Clicks inside the preview (its text, or the link) don't toggle it.
+  const inPreview = (t: EventTarget) => (t as Element).closest?.('.cite-pop') != null
+
+  return (
+    <span
+      ref={ref}
+      className={`cite${state.open ? ' open' : ''}${state.pinned ? ' pinned' : ''}`}
+      role="button"
+      tabIndex={0}
+      aria-label={`Source ${n}: ${label}`}
+      aria-expanded={state.open}
+      aria-controls={state.open ? popId : undefined}
+      onPointerEnter={() => c.enter()}
+      onPointerLeave={() => c.leave()}
+      onFocus={() => c.enter()}
+      onBlur={e => { if (!ref.current?.contains(e.relatedTarget as Node)) c.leave() }}
+      onClick={e => { if (!inPreview(e.target)) c.toggle() }}
+      onKeyDown={e => {
+        if (e.key === 'Escape') { e.stopPropagation(); c.dismiss() }
+        else if ((e.key === 'Enter' || e.key === ' ') && !inPreview(e.target)) { e.preventDefault(); c.toggle() }
+      }}
+    >
+      [{n}]
+      {state.open && <Popover c={cited} id={popId} />}
+    </span>
+  )
+}
+
+function Popover({ c, id }: { c: Citation; id?: string }) {
   if (c.source === 'law') {
     return (
-      <span className="cite-pop">
+      <span className="cite-pop" id={id} role="dialog" aria-label={c.reference ?? 'Source'}>
         <span className="cp-doc"><LawReference c={c} /></span>
         {c.text && <span className="cp-quote">{c.text}</span>}
         <span className="cp-loc">{[c.heading, c.publisher].filter(Boolean).join(' · ')}</span>
@@ -69,7 +129,7 @@ function Popover({ c }: { c: Citation }) {
   }
   const status = documentStatusLabel(c)
   return (
-    <span className="cite-pop">
+    <span className="cite-pop" id={id} role="dialog" aria-label={c.filename ?? 'Source'}>
       <span className="cp-doc">{c.filename}</span>
       {c.text && <span className="cp-quote">{c.text}</span>}
       <span className="cp-loc">
@@ -96,12 +156,11 @@ export function CitationMark({ text, citations }: { text: string; citations: Cit
           : doc ? `${doc[1]} · p.${doc[2]} §${doc[3]}` : part.slice(1, -1)
         const n = idx >= 0 ? idx + 1 : Math.floor(i / 2) + 1
         const cited = idx >= 0 ? citations[idx] : null
-        return (
-          <span key={i} className="cite" title={title}>
-            [{n}]
-            {cited && <Popover c={cited} />}
-          </span>
-        )
+        if (!cited) {
+          // Nothing to preview (mark not matched to a source).
+          return <span key={i} className="cite" title={title}>[{n}]</span>
+        }
+        return <Cite key={i} n={n} label={title} cited={cited} />
       })}
     </>
   )
