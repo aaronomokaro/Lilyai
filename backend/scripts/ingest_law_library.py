@@ -4,6 +4,10 @@ Ingest the official UK law library into the `law_library` Qdrant collection.
 Sources:
   - VAT Act 1994 (sections and all Schedules) from legislation.gov.uk's XML API
   - VAT Regulations 1995 (SI 1995/2518) from legislation.gov.uk's XML API
+  - Finance Act 2008, Sch. 41 (penalties for failure to notify) and Finance
+    Act 2009, Schs. 53 and 54 (late payment and repayment interest): only
+    those Schedules, from legislation.gov.uk's XML API
+  - VAT (Input Tax) Order 1992 (SI 1992/3222) from legislation.gov.uk's XML API
   - HMRC VAT Notices 700, 700/1 (and its supplement) and 700/65 from the
     GOV.UK Content API
   - HMRC internal manuals VIT, VBNB, VFOOD and VATREC from the GOV.UK Content
@@ -26,6 +30,8 @@ Usage (from backend/):
   python scripts/ingest_law_library.py --dry-run          # fetch + parse only
   python scripts/ingest_law_library.py                    # full ingest
   python scripts/ingest_law_library.py --source govuk     # one source only
+  python scripts/ingest_law_library.py --source legislation --doc fa2008_sch41
+      # one legislation document only (repeat --doc for several)
   python scripts/ingest_law_library.py --dry-run --from-dir DIR
       # parse previously saved files instead of fetching (vat_act.xml,
       # vat_regs.xml, n700.json, n7001.json, n7001s.json, n70065.json,
@@ -56,9 +62,13 @@ from app.services.law_parsing import (  # noqa: E402
     manual_doc_key,
     normalise,
     notice_doc_key,
+    parse_finance_act_2008_sch41,
+    parse_finance_act_2009_sch53,
+    parse_finance_act_2009_sch54,
     parse_govuk_notice,
     parse_manual_page,
     parse_vat_act,
+    parse_vat_input_tax_order,
     parse_vat_regulations,
 )
 from app.services.link_checker import (  # noqa: E402
@@ -88,6 +98,31 @@ LEGISLATION = [
         "https://www.legislation.gov.uk/uksi/1995/2518/data.xml",
         parse_vat_regulations,
         "vat_regs.xml",
+    ),
+    # Only these Schedules of the Finance Acts, fetched as schedule documents.
+    (
+        "Finance Act 2008, Sch. 41 (penalties for failure to notify)",
+        "https://www.legislation.gov.uk/ukpga/2008/9/schedule/41/data.xml",
+        parse_finance_act_2008_sch41,
+        "fa2008_sch41.xml",
+    ),
+    (
+        "Finance Act 2009, Sch. 53 (late payment interest)",
+        "https://www.legislation.gov.uk/ukpga/2009/10/schedule/53/data.xml",
+        parse_finance_act_2009_sch53,
+        "fa2009_sch53.xml",
+    ),
+    (
+        "Finance Act 2009, Sch. 54 (repayment interest)",
+        "https://www.legislation.gov.uk/ukpga/2009/10/schedule/54/data.xml",
+        parse_finance_act_2009_sch54,
+        "fa2009_sch54.xml",
+    ),
+    (
+        "VAT (Input Tax) Order 1992 (SI 1992/3222)",
+        "https://www.legislation.gov.uk/uksi/1992/3222/data.xml",
+        parse_vat_input_tax_order,
+        "input_tax_order.xml",
     ),
 ]
 MANUALS = [
@@ -217,9 +252,15 @@ async def crawl_manual(fetcher: Fetcher, slug: str) -> dict:
 
 
 async def load_documents(
-    sources: List[str], from_dir: Optional[Path], save_dir: Optional[Path] = None
+    sources: List[str],
+    from_dir: Optional[Path],
+    save_dir: Optional[Path] = None,
+    only: Optional[List[str]] = None,
 ) -> List[tuple]:
-    """Returns [(doc_key, source, [LawPiece])]."""
+    """
+    Returns [(doc_key, source, [LawPiece])]. `only`: legislation documents to
+    load, by saved-file name without ".xml" (e.g. "fa2008_sch41").
+    """
     docs = []
 
     def save(name: str, data) -> None:
@@ -238,6 +279,8 @@ async def load_documents(
 
         if "legislation" in sources:
             for name, url, parser, filename in LEGISLATION:
+                if only and filename.rsplit(".", 1)[0] not in only:
+                    continue
                 if from_dir:
                     xml = (from_dir / filename).read_bytes()
                 else:
@@ -411,7 +454,14 @@ async def main(args) -> int:
         sources,
         Path(args.from_dir) if args.from_dir else None,
         Path(args.save_dir) if args.save_dir else None,
+        args.doc,
     )
+    if args.doc:
+        found = {d[0] for d in docs}
+        log.info("Only these documents: %s", ", ".join(sorted(found)) or "none")
+        if not docs:
+            log.error("--doc matched no legislation document: %s", args.doc)
+            return 1
 
     for doc_key, _, pieces in docs:
         if not pieces:
@@ -566,8 +616,16 @@ def parse_args(argv=None):
         "--source",
         choices=["all", "legislation", "govuk", "manuals"],
         default="all",
-        help="legislation = VAT Act + Regulations; govuk = HMRC notices; "
+        help="legislation = VAT Act, VAT Regulations, FA 2008 Sch. 41, FA 2009 "
+        "Schs. 53-54, Input Tax Order; govuk = HMRC notices; "
         "manuals = HMRC internal manuals",
+    )
+    ap.add_argument(
+        "--doc",
+        action="append",
+        choices=[f.rsplit(".", 1)[0] for _, _, _, f in LEGISLATION],
+        help="only this legislation document (repeatable; use with "
+        "--source legislation). Other documents are left untouched.",
     )
     ap.add_argument(
         "--save-dir",

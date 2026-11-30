@@ -211,15 +211,21 @@ def _dedupe_references(pieces: List[LawPiece]) -> List[LawPiece]:
     Legislation sometimes holds two current versions of one provision with
     different territorial extents (e.g. Great Britain vs Northern Ireland). They
     share a citation, so append the extent to keep references (and IDs) unique.
+    Where the duplicates share one extent (e.g. two sub-paragraphs (10)
+    inserted by different Acts), the extent tells them apart from nothing, so
+    only "[version 2]" etc. is added.
     """
     counts: dict = {}
+    extents: dict = {}
     for p in pieces:
         counts[(p.reference, p.part)] = counts.get((p.reference, p.part), 0) + 1
+        extents.setdefault(p.reference, set()).add(p.extent)
 
     seen: dict = {}
     for p in pieces:
         if counts[(p.reference, p.part)] > 1:
-            suffix = f" [{p.extent}]" if p.extent else ""
+            distinct_extents = len(extents[p.reference]) > 1
+            suffix = f" [{p.extent}]" if p.extent and distinct_extents else ""
             key = (p.reference + suffix, p.part)
             seen[key] = seen.get(key, 0) + 1
             if seen[key] > 1:
@@ -262,8 +268,12 @@ def _local(e) -> str:
 
 
 def _pnumber(e) -> str:
+    """The provision's number, without brackets: "(2G)" -> "2G"."""
     pn = e.find(L + "Pnumber")
-    return normalise("".join(pn.itertext())) if pn is not None else ""
+    if pn is None:
+        return ""
+    num = normalise("".join(pn.itertext()))
+    return re.sub(r"^\((.*)\)$", r"\1", num)
 
 
 _DASH_ONLY = re.compile(r"^\s*[—–\-]+\s*$")
@@ -770,6 +780,66 @@ def parse_vat_regulations(xml_bytes: bytes) -> List[LawPiece]:
         # for a paragraph such as reg. 13(1) (only for deeper items like
         # 13(1)(a)), so .../regulation/13/1 lands on reg. 13 with a dead
         # #regulation-13-1. Link paragraph pieces to the regulation's page.
+        sub_provision_links=False,
+    )
+
+
+# Further legislation: only the listed Schedules of the Finance Acts are
+# ingested (fetched as schedule-only documents), and the Input Tax Order.
+FA2008_SCH41_DOC_KEY = "finance-act-2008-sch-41"
+FA2009_SCH53_DOC_KEY = "finance-act-2009-sch-53"
+FA2009_SCH54_DOC_KEY = "finance-act-2009-sch-54"
+INPUT_TAX_ORDER_DOC_KEY = "vat-input-tax-order-1992"
+INPUT_TAX_ORDER_CITE = "VAT (Input Tax) Order 1992"
+
+
+def parse_finance_act_2008_sch41(xml_bytes: bytes) -> List[LawPiece]:
+    """FA 2008 Sch. 41 (failure to notify): "Finance Act 2008, Sch. 41, para 6"."""
+    return parse_legislation(
+        xml_bytes,
+        cite="Finance Act 2008",
+        doc_key=FA2008_SCH41_DOC_KEY,
+        provision_prefix="s.",
+        group_schedules=frozenset(),
+        default_title="Finance Act 2008",
+    )
+
+
+def parse_finance_act_2009_sch53(xml_bytes: bytes) -> List[LawPiece]:
+    """FA 2009 Sch. 53 (late payment interest): "Finance Act 2009, Sch. 53, para 1"."""
+    return parse_legislation(
+        xml_bytes,
+        cite="Finance Act 2009",
+        doc_key=FA2009_SCH53_DOC_KEY,
+        provision_prefix="s.",
+        group_schedules=frozenset(),
+        default_title="Finance Act 2009",
+    )
+
+
+def parse_finance_act_2009_sch54(xml_bytes: bytes) -> List[LawPiece]:
+    """FA 2009 Sch. 54 (repayment interest): "Finance Act 2009, Sch. 54, para 1"."""
+    return parse_legislation(
+        xml_bytes,
+        cite="Finance Act 2009",
+        doc_key=FA2009_SCH54_DOC_KEY,
+        provision_prefix="s.",
+        group_schedules=frozenset(),
+        default_title="Finance Act 2009",
+    )
+
+
+def parse_vat_input_tax_order(xml_bytes: bytes) -> List[LawPiece]:
+    """SI 1992/3222: "VAT (Input Tax) Order 1992, art. 5"."""
+    return parse_legislation(
+        xml_bytes,
+        cite=INPUT_TAX_ORDER_CITE,
+        doc_key=INPUT_TAX_ORDER_DOC_KEY,
+        provision_prefix="art. ",
+        group_schedules=frozenset(),
+        default_title="The Value Added Tax (Input Tax) Order 1992",
+        # As for the VAT Regulations: SI pages have no paragraph anchors, so
+        # paragraph pieces link to the article's page.
         sub_provision_links=False,
     )
 
