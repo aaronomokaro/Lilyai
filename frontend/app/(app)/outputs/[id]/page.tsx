@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import { Icon } from '@/components/ui/Icon'
-import { CitedText, DocumentSourceRow } from '@/components/ui/CitationMark'
+import { CitedText, SourceRow } from '@/components/ui/CitationMark'
 import { outputs as outputsApi } from '@/lib/api'
 import { formatDateTime } from '@/lib/datetime'
 import { outputFilename } from '@/lib/outputFile'
@@ -116,7 +116,7 @@ export default function OutputDetailPage() {
             <div className="sources">
               <div className="s-title">Sources</div>
               {output.citations.map((c, ci) => (
-                <DocumentSourceRow key={ci} c={c} n={ci + 1} onOpen={id => router.push(`/documents/${id}`)} />
+                <SourceRow key={ci} c={c} n={ci + 1} onOpen={id => router.push(`/documents/${id}`)} />
               ))}
             </div>
           )}

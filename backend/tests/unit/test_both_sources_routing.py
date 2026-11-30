@@ -38,9 +38,9 @@ def captured_query(monkeypatch):
     return calls
 
 
-def set_intent(monkeypatch, intent):
-    async def classify(request):
-        return intent
+def set_intent(monkeypatch, intent, confidence="high", refers=False):
+    async def classify(request, sources="documents"):
+        return orchestrator_agent.Classification(intent, confidence, refers)
 
     monkeypatch.setattr(orchestrator_agent, "classify_intent", classify)
 

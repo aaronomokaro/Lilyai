@@ -42,6 +42,21 @@ export function DocumentSourceRow({ c, n, onOpen }: { c: Citation; n: number; on
   )
 }
 
+// One row of a Sources list: a law source shows its formal reference (linked
+// to the official page only when verified), a document source its filename.
+export function SourceRow({ c, n, onOpen }: { c: Citation; n: number; onOpen: (id: string) => void }) {
+  if (c.source === 'law') {
+    return (
+      <div className="src-row law">
+        <span className="src-num">[{n}]</span>
+        <span className="src-title"><LawReference c={c} /></span>
+        <span className="src-loc">{c.publisher}</span>
+      </div>
+    )
+  }
+  return <DocumentSourceRow c={c} n={n} onOpen={onOpen} />
+}
+
 function Popover({ c }: { c: Citation }) {
   if (c.source === 'law') {
     return (

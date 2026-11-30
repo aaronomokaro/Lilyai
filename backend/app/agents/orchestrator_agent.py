@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import re
+from dataclasses import dataclass
 from typing import Any
 
 import anthropic
@@ -11,143 +12,162 @@ from app.services.websocket_service import manager
 settings = get_settings()
 logger = logging.getLogger(__name__)
 
-INTENT_CLASSIFICATION_PROMPT = """You are classifying a user request for a document intelligence platform serving legal and finance professionals.
+# What each source choice is called in the selector (and in the prompt).
+_SOURCE_LABELS = {"law": "UK tax law", "documents": "My documents", "both": "Both"}
+
+_SOURCE_GUIDANCE = {
+    "law": (
+        "The user chose UK tax law only. Their documents are not available, so "
+        "choose only query, generate_output or unknown."
+    ),
+    "documents": (
+        "The user chose their own documents only, so requests are about their "
+        "uploaded documents."
+    ),
+    "both": (
+        "The user chose both the law library and their documents. Choose a "
+        "document category (risk_analysis, extract_clauses, compare_versions, "
+        "aggregate_data, generate_references) only when the request clearly "
+        "refers to the user's own uploaded documents. A question about UK tax "
+        "law is a query even if it mentions risks, penalties or a comparison."
+    ),
+}
+
+INTENT_CLASSIFICATION_PROMPT = """You are routing a request in LilyAI, a research assistant for UK tax, legal and finance professionals. LilyAI answers from two kinds of source: an official UK tax law library (legislation and HMRC guidance) and documents the user has uploaded.
+
+<source_choice>{source_label}</source_choice>
+<source_guidance>{source_guidance}</source_guidance>
 
 <request>{request}</request>
 
 <categories>
-<category id="query">User is asking a factual question about document content. Example: "What is the notice period in this contract?"</category>
-<category id="risk_analysis">User wants risks, issues, or red flags identified. Example: "What risks are in this agreement?" or "Flag any concerns in this document."</category>
-<category id="extract_clauses">User wants specific clauses, fields, or sections extracted. Example: "Pull out all the payment terms" or "List the termination clauses."</category>
-<category id="compare_versions">User wants two versions of a document compared. Example: "What changed between version 1 and version 2?"</category>
-<category id="aggregate_data">User wants data points pulled across multiple documents. Example: "What are the total contract values across all these agreements?"</category>
-<category id="generate_output">User wants a structured report or summary generated. Example: "Generate a summary report of this document."</category>
-<category id="send_email">User wants to send content via Gmail. Example: "Email this summary to my client."</category>
-<category id="save_to_drive">User wants to save content to Google Drive. Example: "Save this to my Drive."</category>
-<category id="generate_references">User wants a reference list or bibliography. Example: "Generate a reference list from these research papers."</category>
-<category id="unknown">Request does not clearly fit any category above.</category>
+<category id="query">Any factual question, about UK tax law or about the user's documents. Most requests are queries. Examples: "Are chocolate-covered biscuits zero-rated?", "What is the VAT registration threshold?", "Is there a penalty if I file my VAT return late?", "What are the risks of registering for VAT late?", "Compare the VAT treatment of cakes and biscuits", "What is the notice period in this contract?"</category>
+<category id="generate_output">User wants a written summary, briefing, overview or report produced, on a tax topic or on their documents. Examples: "Summarise the VAT rules for biscuits", "Write a briefing on reclaiming VAT on entertainment", "Summarise my uploaded VAT guide".</category>
+<category id="risk_analysis">User wants risks, issues or red flags identified in their own documents. Examples: "What risks are in this agreement?", "Flag any concerns in my contract." A question about what the risks or penalties are under tax law is a query.</category>
+<category id="extract_clauses">User wants specific clauses, fields or sections extracted from their documents. Examples: "Pull out all the payment terms", "List the termination clauses." A question about what one term says ("What is the notice period in this contract?") is a query.</category>
+<category id="compare_versions">User wants two versions of one of their documents compared. Example: "What changed between version 1 and version 2 of my lease?" Comparing two tax rules or treatments is a query.</category>
+<category id="aggregate_data">User wants data points pulled together across several of their documents. Example: "What are the total contract values across all these agreements?"</category>
+<category id="generate_references">User wants a reference list or bibliography of their documents.</category>
+<category id="send_email">User wants to send content by email. Example: "Email this summary to my client."</category>
+<category id="save_to_drive">User wants to save content to Google Drive.</category>
+<category id="unknown">The message is not a request or question at all, such as a greeting, thanks or gibberish.</category>
 </categories>
 
 <rules>
 <rule id="1">Classify into exactly one category.</rule>
-<rule id="2">If the request is ambiguous between query and risk_analysis, choose risk_analysis only if the user explicitly mentions risks, flags, concerns, or issues.</rule>
-<rule id="3">If uncertain between two categories, choose the simpler one. query is simpler than risk_analysis. extract_clauses is simpler than aggregate_data.</rule>
-<rule id="4">Use unknown only if the request genuinely does not fit any category.</rule>
+<rule id="2">If you are unsure between query and any other category, choose query.</rule>
+<rule id="3">refers_to_documents is yes only when the request clearly refers to the user's own uploaded documents (for example "this contract", "my documents", "the uploaded guide", "these agreements"). A general tax topic is no.</rule>
+<rule id="4">confidence is high only when the request clearly and unambiguously asks for that category.</rule>
 </rules>
 
 Respond in this exact format:
 <intent>category_name</intent>
 <confidence>high|medium|low</confidence>
+<refers_to_documents>yes|no</refers_to_documents>
 <reason>one sentence explaining the classification</reason>"""
 
+# Workflows that only work on the user's documents.
+DOCUMENT_WORKFLOWS = frozenset(
+    {
+        "risk_analysis",
+        "extract_clauses",
+        "compare_versions",
+        "aggregate_data",
+        "generate_references",
+    }
+)
+CONFIRMATION_INTENTS = frozenset({"send_email", "save_to_drive"})
+KNOWN_INTENTS = (
+    DOCUMENT_WORKFLOWS | CONFIRMATION_INTENTS | {"query", "generate_output", "unknown"}
+)
+# A workflow other than a query needs a confident, positive match.
+CONFIDENT = frozenset({"high"})
 
-async def classify_intent(request: str) -> str:
-    # Rule-based first - fast and free
-    request_lower = request.lower()
 
-    risk_signals = [
-        "risk",
-        "risks",
-        "liability",
-        "flag",
-        "unusual",
-        "concern",
-        "analyse risks",
-        "analyze risks",
-    ]
-    for signal in risk_signals:
-        if signal in request_lower:
-            return "risk_analysis"
+@dataclass(frozen=True)
+class Classification:
+    intent: str
+    confidence: str = "low"
+    refers_to_documents: bool = False
+    reason: str = ""
 
-    compare_signals = ["compare", "difference between", "changes between", "version"]
-    for signal in compare_signals:
-        if signal in request_lower:
-            return "compare_versions"
 
-    extract_signals = [
-        "extract",
-        "list all",
-        "pull out",
-        "find all clauses",
-        "find all fields",
-    ]
-    for signal in extract_signals:
-        if signal in request_lower:
-            return "extract_clauses"
+@dataclass(frozen=True)
+class Route:
+    route: str  # the workflow to run
+    classification: Classification
+    why: str
 
-    aggregate_signals = [
-        "aggregate",
-        "across all documents",
-        "summarise all",
-        "summarize all",
-        "table of",
-    ]
-    for signal in aggregate_signals:
-        if signal in request_lower:
-            return "aggregate_data"
 
-    output_signals = [
-        "generate report",
-        "create report",
-        "write a summary",
-        "due diligence report",
-        "executive briefing",
-    ]
-    for signal in output_signals:
-        if signal in request_lower:
-            return "generate_output"
+def parse_classification(raw_text: str) -> Classification:
+    def tag(name, default):
+        m = re.search(rf"<{name}>(.*?)</{name}>", raw_text, re.S)
+        return m.group(1).strip().lower() if m else default
 
-    email_signals = ["send via email", "send via gmail", "email this", "email the"]
-    for signal in email_signals:
-        if signal in request_lower:
-            return "send_email"
+    intent = tag("intent", "unknown")
+    return Classification(
+        intent=intent if intent in KNOWN_INTENTS else "unknown",
+        confidence=tag("confidence", "low"),
+        refers_to_documents=tag("refers_to_documents", "no") == "yes",
+        reason=tag("reason", ""),
+    )
 
-    drive_signals = ["save to drive", "save to google drive", "upload to drive"]
-    for signal in drive_signals:
-        if signal in request_lower:
-            return "save_to_drive"
 
-    reference_signals = [
-        "reference list",
-        "bibliography",
-        "apa",
-        "harvard referencing",
-        "citations list",
-    ]
-    for signal in reference_signals:
-        if signal in request_lower:
-            return "generate_references"
+def choose_route(c: Classification, sources: str) -> Route:
+    """
+    Pure routing rule. A query is the default; anything else needs a
+    confident, positive match that the source choice allows:
+      - "law": a query or a summary/briefing only (no documents to work on);
+      - "both": a document workflow only when the request refers to the
+        user's documents;
+      - "documents": every workflow.
+    """
+    intent = c.intent
+    if intent in ("query", "unknown"):
+        return Route("query", c, "a question" if intent == "query" else "not a request")
+    if c.confidence not in CONFIDENT:
+        return Route("query", c, f"not confident ({c.confidence}) about {intent}")
+    if intent == "generate_output":
+        return Route("generate_output", c, "summary or briefing")
+    if sources == "law":
+        return Route("query", c, f"{intent} needs documents; UK tax law chosen")
+    if (
+        sources == "both"
+        and intent in DOCUMENT_WORKFLOWS
+        and not c.refers_to_documents
+    ):
+        return Route("query", c, f"{intent} but the request doesn't refer to documents")
+    return Route(intent, c, "confident match")
 
-    # Uncertain - escalate to Haiku
+
+async def classify_intent(request: str, sources: str = "documents") -> Classification:
     client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
     response = await client.messages.create(
         model=settings.MODEL_CLASSIFIER,
-        max_tokens=150,
+        max_tokens=200,
         messages=[
             {
                 "role": "user",
-                "content": INTENT_CLASSIFICATION_PROMPT.format(request=request),
+                "content": INTENT_CLASSIFICATION_PROMPT.format(
+                    request=request,
+                    source_label=_SOURCE_LABELS.get(sources, sources),
+                    source_guidance=_SOURCE_GUIDANCE.get(sources, ""),
+                ),
             }
         ],
     )
-    raw_text = response.content[0].text.strip()
-
-    intent_match = re.search(r"<intent>(.*?)</intent>", raw_text)
-    confidence_match = re.search(r"<confidence>(.*?)</confidence>", raw_text)
-    reason_match = re.search(r"<reason>(.*?)</reason>", raw_text)
-    intent = intent_match.group(1).strip().lower() if intent_match else "unknown"
-    confidence = (
-        confidence_match.group(1).strip().lower() if confidence_match else "low"
-    )
-    reason = reason_match.group(1).strip() if reason_match else "No reason provided"
-
-    if confidence == "low":
+    c = parse_classification(response.content[0].text.strip())
+    if c.confidence == "low":
         logger.warning(
-            f"low confidence intent classification: intent={intent}, "
-            f"reason={reason}, request={request[:100]}"
+            f"low confidence intent classification: intent={c.intent}, "
+            f"reason={c.reason}, request={request[:100]}"
         )
+    return c
 
-    return intent
+
+async def decide_route(request: str, sources: str) -> Route:
+    """Classify the request with the source choice, then apply the routing rule."""
+    return choose_route(await classify_intent(request, sources), sources)
 
 
 async def requires_confirmation(intent: str) -> bool:
@@ -166,13 +186,18 @@ async def orchestrate(
     sources: str = "documents",
     has_documents: bool = True,
 ) -> dict:
-    # The document workflows (risk analysis, extraction, comparison, ...) work
-    # on the user's documents, so a question asked of UK law only is always
-    # answered as a query.
-    if sources == "law":
-        intent = "query"
-    else:
-        intent = await classify_intent(request)
+    # A query unless the classifier confidently finds something else that the
+    # source choice allows (see choose_route): with "UK tax law" only a query
+    # or a summary/briefing; with "Both" a document workflow only when the
+    # request refers to the user's documents.
+    decision = await decide_route(request, sources)
+    intent = decision.route
+    logger.info(
+        "route=%s sources=%s classified=%s/%s refers_to_documents=%s (%s)",
+        intent, sources, decision.classification.intent,
+        decision.classification.confidence,
+        decision.classification.refers_to_documents, decision.why,
+    )
 
     # Notify frontend of progress
     await manager.send_to_user(
@@ -225,6 +250,8 @@ async def orchestrate(
             tier=tier,
             document_ids=document_ids,
             db=db,
+            sources=sources,
+            has_documents=has_documents,
         )
 
     elif intent == "extract_clauses":
@@ -387,7 +414,16 @@ async def _run_risk_workflow(
 
 
 async def _run_output_workflow(
-    request, user_id, conversation_id, organisation_id, tier, document_ids, db
+    request,
+    user_id,
+    conversation_id,
+    organisation_id,
+    tier,
+    document_ids,
+    db,
+    *,
+    sources,
+    has_documents,
 ):
     from app.agents.output_generation_agent import generate_output
 
@@ -406,6 +442,8 @@ async def _run_output_workflow(
         db=db,
         tier=tier,
         conversation_id=conversation_id,
+        sources=sources,
+        has_documents=has_documents,
     )
 
     return {"intent": "generate_output", "status": "completed", "result": result}

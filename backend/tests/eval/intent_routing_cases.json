@@ -1,0 +1,36 @@
+{
+  "description": "Labelled routing cases: the workflow a request should reach, given the source choice. Run with scripts/eval_intent_routing.py (calls the live classifier).",
+  "cases": [
+    {"request": "Are chocolate-covered biscuits zero-rated?", "sources": "both", "expected": "query", "kind": "tax question"},
+    {"request": "Are chocolate-covered biscuits zero-rated?", "sources": "documents", "expected": "query", "kind": "tax question"},
+    {"request": "are chocolate covered biscuits zero rated?", "sources": "both", "expected": "query", "kind": "tax question"},
+    {"request": "What is the capital gains tax annual exemption?", "sources": "both", "expected": "query", "kind": "tax question"},
+    {"request": "What VAT records must I keep, and for how long?", "sources": "both", "expected": "query", "kind": "tax question"},
+    {"request": "Can I reclaim VAT on business entertainment?", "sources": "both", "expected": "query", "kind": "tax question"},
+    {"request": "What is the VAT registration threshold?", "sources": "both", "expected": "query", "kind": "tax question"},
+    {"request": "Do I charge VAT on goods exported outside the UK?", "sources": "both", "expected": "query", "kind": "tax question"},
+    {"request": "Are children's clothes zero-rated?", "sources": "documents", "expected": "query", "kind": "tax question"},
+    {"request": "When must a VAT invoice be issued?", "sources": "law", "expected": "query", "kind": "tax question"},
+    {"request": "Is there a risk of a penalty if I file my VAT return late?", "sources": "both", "expected": "query", "kind": "tax question (risk word)"},
+    {"request": "What are the risks of registering for VAT late?", "sources": "both", "expected": "query", "kind": "tax question (risk word)"},
+    {"request": "Compare the VAT treatment of cakes and biscuits", "sources": "both", "expected": "query", "kind": "tax question (compare word)"},
+
+    {"request": "Summarise the VAT rules for biscuits", "sources": "law", "expected": "generate_output", "kind": "law briefing"},
+    {"request": "Summarise the VAT rules for biscuits", "sources": "both", "expected": "generate_output", "kind": "law briefing"},
+    {"request": "Write a briefing on reclaiming VAT on business entertainment", "sources": "both", "expected": "generate_output", "kind": "law briefing"},
+
+    {"request": "What risks are in this agreement?", "sources": "both", "expected": "risk_analysis", "kind": "document request"},
+    {"request": "Flag any concerns in my uploaded contract", "sources": "both", "expected": "risk_analysis", "kind": "document request"},
+    {"request": "Pull out all the payment terms from my documents", "sources": "both", "expected": "extract_clauses", "kind": "document request"},
+    {"request": "Compare version 1 and version 2 of my lease", "sources": "both", "expected": "compare_versions", "kind": "document request"},
+    {"request": "Summarise my uploaded VAT guide", "sources": "both", "expected": "generate_output", "kind": "document request"},
+    {"request": "What is the notice period in this contract?", "sources": "both", "expected": "query", "kind": "document question"},
+    {"request": "Generate a reference list from my uploaded papers", "sources": "both", "expected": "generate_references", "kind": "document request"},
+    {"request": "What risks are in this agreement?", "sources": "documents", "expected": "risk_analysis", "kind": "document request"},
+    {"request": "List the termination clauses", "sources": "documents", "expected": "extract_clauses", "kind": "document request"},
+    {"request": "What are the total contract values across all these agreements?", "sources": "documents", "expected": "aggregate_data", "kind": "document request"},
+
+    {"request": "What risks are in this agreement?", "sources": "law", "expected": "query", "kind": "document request, law only"},
+    {"request": "thanks!", "sources": "both", "expected": "query", "kind": "not a request"}
+  ]
+}

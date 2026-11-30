@@ -9,6 +9,12 @@ from sqlalchemy.orm import Session
 from app.core.circuit_breaker import anthropic_breaker
 from app.core.config import get_settings
 from app.models.output import Output
+from app.services.answer_sources import (
+    SOURCE_DOCUMENTS,
+    SOURCE_LAW,
+    decline_message,
+    searches_law,
+)
 from app.services.conversation_service import (
     build_citations,
     enrich_chunks,
@@ -63,6 +69,36 @@ Key Contractual Obligations: The primary services agreement includes an uncapped
 
 Key Findings: The uncapped indemnification clause should be renegotiated before close. [Document: services_agreement.pdf, Page: 8, Chunk: 5]
 </example>"""
+
+# Summaries and briefings that use the law library: the sources are numbered
+# like a referenced answer (L1 law, D1 documents) and every claim cites them,
+# so the citations are checked and shown exactly as in the chat.
+REFERENCED_OUTPUT_PROMPT = """<role>You are LilyAI's report writer for UK tax, legal and finance professionals. You turn the numbered sources below into a professional {output_type_label}. You never add information beyond the sources.</role>
+
+<sources_explained>
+type="law": official UK material from the law library. Legislation (such as the VAT Act 1994 and the VAT Regulations 1995) is the law itself; HMRC notices and manuals are HMRC's published guidance on how it applies the law, not law. Each has a formal <reference>.
+type="user_document": an extract from a document the user uploaded, with its filename and page.
+</sources_explained>
+
+<sources>
+{sources_xml}
+</sources>
+
+<request>{request}</request>
+
+<rules>
+<rule id="1">Start with an executive summary of 2-3 sentences.</rule>
+<rule id="2">Use clear section headings followed by a colon. No markdown symbols like ** or ##.</rule>
+<rule id="3">CITE EVERY CLAIM with the id of the source that supports it, in square brackets straight after it, exactly as given: [L1], [D2], or [L1][L3] for several. Cite only ids that appear in <sources>. Never write URLs, footnotes or "[Document: ...]" marks. You may name a law source's reference in the sentence (for example "VAT Act 1994, Sch. 8, Group 1") but still cite its id.</rule>
+<rule id="4">SOURCES ONLY. Use no outside knowledge, even when you are confident it is correct. If the sources do not cover part of the topic, say: "The selected sources do not fully cover this point."</rule>
+<rule id="5">Where legislation and HMRC guidance are both relevant, set out what the legislation says first and then how HMRC's guidance applies it, and make clear which statements are HMRC guidance.</rule>
+<rule id="6">Set out what the sources say. Do not give legal, tax or financial advice or recommend a course of action.</rule>
+<rule id="7">Keep conditions, exceptions and notes that change the position.</rule>
+<rule id="8">End with a key points section.</rule>
+<rule id="9">Return clean plain text only. Length should match the content; do not pad.</rule>
+</rules>
+
+<task>Write a {output_type_label} answering the request from these sources, citing every claim.</task>"""
 
 OUTPUT_TYPE_CLASSIFICATION_PROMPT = """You are classifying what type of formatted output a user wants from a document intelligence platform.
 
@@ -147,12 +183,13 @@ async def detect_output_type_with_fallback(request: str) -> str:
 async def format_output(
     output_type: str,
     source_material: str,
+    filled_prompt: Optional[str] = None,
 ) -> str:
     client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
 
     output_type_label = OUTPUT_TYPES.get(output_type, "Executive Briefing")
 
-    filled_prompt = OUTPUT_PROMPT.format(
+    filled_prompt = filled_prompt or OUTPUT_PROMPT.format(
         output_type=output_type,
         output_type_label=output_type_label,
         source_material=source_material,
@@ -228,8 +265,15 @@ async def generate_output(
     tier: str = "starter",
     source_material: Optional[str] = None,
     conversation_id: Optional[str] = None,
+    sources: str = SOURCE_DOCUMENTS,
+    has_documents: bool = True,
 ) -> dict:
-    output_type = await detect_output_type_with_fallback(request)
+    # From UK tax law alone the only fitting output is a briefing; the
+    # document report types (contract risk, clause table, ...) don't apply.
+    if sources == SOURCE_LAW:
+        output_type = "executive_briefing"
+    else:
+        output_type = await detect_output_type_with_fallback(request)
     chunks: List[dict] = []
 
     await manager.send_to_user(
@@ -240,6 +284,22 @@ async def generate_output(
             "output_type": output_type,
         },
     )
+
+    if not source_material and searches_law(sources):
+        formatted_content, citations = await _referenced_output(
+            request=request,
+            output_type=output_type,
+            user_id=user_id,
+            organisation_id=organisation_id,
+            document_ids=document_ids,
+            db=db,
+            sources=sources,
+            has_documents=has_documents,
+        )
+        return await _deliver_output(
+            formatted_content, citations, output_type, request,
+            user_id, organisation_id, tier, db, conversation_id,
+        )
 
     if not source_material:
         from app.agents.retrieval_agent import retrieve
@@ -271,7 +331,76 @@ async def generate_output(
 
     formatted_content = await format_output(output_type, source_material)
     citations = build_citations(formatted_content, chunks)
+    return await _deliver_output(
+        formatted_content, citations, output_type, request,
+        user_id, organisation_id, tier, db, conversation_id,
+    )
 
+
+async def _referenced_output(
+    request: str,
+    output_type: str,
+    user_id: str,
+    organisation_id: Optional[str],
+    document_ids: List[str],
+    db: Session,
+    sources: str,
+    has_documents: bool,
+) -> "tuple[str, List[dict]]":
+    """
+    A summary or briefing over the law library (and, for "both", the selected
+    documents), with referenced citations checked against the sources given.
+    Nothing found: the same honest decline as a query, without the model.
+    """
+    from app.agents.retrieval_agent import retrieve
+    from app.services.query_classifier import QueryType
+    from app.services.referenced_answers import (
+        assign_ids,
+        build_sources_xml,
+        check_citations,
+    )
+
+    chunks, _, _ = await retrieve(
+        question=request,
+        query_type=QueryType.CONCEPTUAL,
+        user_id=user_id,
+        organisation_id=organisation_id,
+        top_k=8,
+        document_ids=document_ids,
+        sources=sources,
+    )
+    # Law results carry their reference in the payload; only document
+    # results need filename and page from the database.
+    enrich_chunks([c for c in chunks if c.get("source") == SOURCE_DOCUMENTS], db)
+    results = assign_ids(chunks)
+    if not results:
+        return decline_message(sources, has_documents), []
+
+    prompt = REFERENCED_OUTPUT_PROMPT.format(
+        output_type_label=OUTPUT_TYPES.get(output_type, "Executive Briefing"),
+        sources_xml=build_sources_xml(results),
+        request=request,
+    )
+    raw = await format_output(output_type, "", filled_prompt=prompt)
+    content, citations, invalid = check_citations(raw, results)
+    if invalid:
+        logger.warning(
+            "Output citations removed (not in the sources given): %s", invalid
+        )
+    return content, citations
+
+
+async def _deliver_output(
+    formatted_content: str,
+    citations: List[dict],
+    output_type: str,
+    request: str,
+    user_id: str,
+    organisation_id: Optional[str],
+    tier: str,
+    db: Session,
+    conversation_id: Optional[str],
+) -> dict:
     # Every generated output is always kept in Outputs...
     output_info = await store_output(
         formatted_content=formatted_content,

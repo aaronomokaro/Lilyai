@@ -5,7 +5,7 @@ import { useRouter, useParams } from 'next/navigation'
 import { Icon } from '@/components/ui/Icon'
 import { Seal } from '@/components/ui/Seal'
 import { DocThumb } from '@/components/ui/DocThumb'
-import { CitationMark, CitedText, DocumentSourceRow, LawReference } from '@/components/ui/CitationMark'
+import { CitationMark, CitedText, SourceRow } from '@/components/ui/CitationMark'
 import { useStreamStore, type ReadyOutput } from '@/stores/streamStore'
 import { useProgressStore } from '@/stores/progressStore'
 import { documents as docsApi, queries as queriesApi, outputs as outputsApi, conversations as conversationsApi } from '@/lib/api'
@@ -460,16 +460,8 @@ export default function QueryPage() {
                       {m.text && m.citations && m.citations.length > 0 && (
                         <div className="sources">
                           <div className="s-title">Sources</div>
-                          {m.citations.map((c, ci) => c.source === 'law' ? (
-                            // Law: the formal reference, linking to the official
-                            // page in a new tab (no link if it isn't verified ok)
-                            <div key={ci} className="src-row law">
-                              <span className="src-num">[{ci + 1}]</span>
-                              <span className="src-title"><LawReference c={c} /></span>
-                              <span className="src-loc">{c.publisher}</span>
-                            </div>
-                          ) : (
-                            <DocumentSourceRow key={ci} c={c} n={ci + 1} onOpen={id => router.push(`/documents/${id}`)} />
+                          {m.citations.map((c, ci) => (
+                            <SourceRow key={ci} c={c} n={ci + 1} onOpen={id => router.push(`/documents/${id}`)} />
                           ))}
                         </div>
                       )}
