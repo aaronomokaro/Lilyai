@@ -6,6 +6,7 @@ import { Icon } from '@/components/ui/Icon'
 import { CitedText, DocumentSourceRow } from '@/components/ui/CitationMark'
 import { outputs as outputsApi } from '@/lib/api'
 import { formatDateTime } from '@/lib/datetime'
+import { outputFilename } from '@/lib/outputFile'
 import type { OutputDetail } from '@/types/api'
 
 // lib/api errors read "API <status>: <body>"
@@ -22,7 +23,6 @@ export default function OutputDetailPage() {
   const [output, setOutput] = useState<OutputDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [downloading, setDownloading] = useState(false)
 
   useEffect(() => {
     if (!id) return
@@ -39,17 +39,18 @@ export default function OutputDetailPage() {
       .finally(() => setLoading(false))
   }, [id])
 
-  async function handleDownload() {
+  // The text is already loaded from the database: save it as a .txt file.
+  function handleDownload() {
     if (!output) return
-    setDownloading(true)
-    try {
-      const { download_url } = await outputsApi.downloadUrl(output.id)
-      window.location.assign(download_url)
-    } catch {
-      setError('Could not create a download link. Please try again.')
-    } finally {
-      setDownloading(false)
-    }
+    const blob = new Blob([output.content], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = outputFilename(output.title, output.created_at)
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
   }
 
   const back = (
@@ -99,8 +100,8 @@ export default function OutputDetailPage() {
               {output.is_permanent ? ' · saved permanently' : expires ? ` · available until ${expires}` : ''}
             </div>
           </div>
-          <button className="btn ghost sm" onClick={handleDownload} disabled={downloading}>
-            <Icon name="arrowUR" /> {downloading ? 'Preparing…' : 'Download .txt'}
+          <button className="btn ghost sm" onClick={handleDownload}>
+            <Icon name="arrowUR" /> Download .txt
           </button>
         </div>
 

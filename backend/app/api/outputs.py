@@ -9,7 +9,7 @@ from app.services.document_lifecycle import annotate_citations
 from app.core.dependencies import get_current_user, get_rls_db
 from app.models.organisation import User
 from app.models.output import Output
-from app.services.s3_service import download_document, generate_presigned_url
+from app.services.s3_service import download_document
 
 router = APIRouter(prefix="/outputs", tags=["outputs"])
 
@@ -87,20 +87,7 @@ async def get_output(
 ):
     """A stored output with its full text, for the viewer and the chat."""
     output = _get_ready_output(output_id, db, current_user)
-
-    if not output.s3_key:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Output content not found.",
-        )
-
-    try:
-        content = (await download_document(output.s3_key)).decode("utf-8")
-    except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Could not load the output content. Please try again.",
-        )
+    content = await _output_content(output)
 
     # Outputs created before citations were stored: parse them from the text.
     citations = [
@@ -119,21 +106,23 @@ async def get_output(
     }
 
 
-@router.get("/{output_id}/download")
-async def get_download_url(
-    output_id: uuid.UUID,
-    db: Session = Depends(get_rls_db),
-    current_user: User = Depends(get_current_user),
-):
-    output = _get_ready_output(output_id, db, current_user)
-
-    download_url = await generate_presigned_url(
-        s3_key=output.s3_key,
-        expiry_seconds=900,
-    )
-
-    return {
-        "output_id": str(output_id),
-        "download_url": download_url,
-        "expires_in_seconds": 900,
-    }
+async def _output_content(output: Output) -> str:
+    """
+    The output's text from the database. Only outputs created before outputs
+    were stored in Postgres (and not recovered from their conversation) have
+    no content; those are still read from S3 until they expire.
+    """
+    if output.content is not None:
+        return output.content
+    if not output.s3_key:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Output content not found.",
+        )
+    try:
+        return (await download_document(output.s3_key)).decode("utf-8")
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Could not load the output content. Please try again.",
+        )

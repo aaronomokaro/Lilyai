@@ -14,7 +14,6 @@ from app.services.conversation_service import (
     enrich_chunks,
     save_exchange,
 )
-from app.services.s3_service import build_s3_key, upload_document
 from app.services.websocket_service import manager
 
 settings = get_settings()
@@ -180,21 +179,8 @@ async def store_output(
     citations: Optional[List[dict]] = None,
     conversation_id: Optional[str] = None,
 ) -> dict:
+    # The text is stored in Postgres with the output (no S3 upload).
     output_id = uuid.uuid4()
-    org_id = organisation_id if organisation_id else user_id
-    s3_key = build_s3_key(
-        org_id=org_id,
-        user_id=user_id,
-        doc_id=str(output_id),
-        filename=f"{output_type}_{output_id}.txt",
-    )
-
-    await upload_document(
-        file_content=formatted_content.encode("utf-8"),
-        s3_key=s3_key,
-        content_type="text/plain",
-    )
-
     is_permanent = tier in STORAGE_PERMANENT_TIERS
 
     import datetime
@@ -212,7 +198,7 @@ async def store_output(
         conversation_id=UUID(conversation_id) if conversation_id else None,
         output_type=output_type,
         format="txt",
-        s3_key=s3_key,
+        content=formatted_content,
         status="ready",
         is_permanent=is_permanent,
         expires_at=expires_at,
@@ -228,7 +214,6 @@ async def store_output(
         "output_id": str(output_id),
         "output_type": output_type,
         "output_type_label": OUTPUT_TYPES.get(output_type, "Report"),
-        "s3_key": s3_key,
         "is_permanent": is_permanent,
         "expires_at": expires_at.isoformat() if expires_at else None,
     }

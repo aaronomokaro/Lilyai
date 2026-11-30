@@ -163,10 +163,13 @@ async def run_output_cleanup():
                 )
 
                 for output in expired_outputs:
-                    try:
-                        await delete_document(output.s3_key)
-                    except Exception:
-                        pass
+                    # Older outputs also have a copy in S3.
+                    if output.s3_key:
+                        try:
+                            await delete_document(output.s3_key)
+                        except Exception:
+                            pass
+                    output.content = None
                     output.status = "expired"
                 total_cleaned += len(expired_outputs)
 

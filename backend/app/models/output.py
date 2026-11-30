@@ -31,6 +31,9 @@ class Output(Base):
     )
     output_type = Column(String(100), nullable=False)
     format = Column(String(20), nullable=False)
+    # The generated text. Outputs are stored in the database; s3_key is only
+    # set on older outputs created before that (read from S3 until expiry).
+    content = Column(Text, nullable=True)
     s3_key = Column(String(500), nullable=True)
     status = Column(String(50), nullable=False, default="generating")
     is_permanent = Column(Boolean, nullable=False, default=False)

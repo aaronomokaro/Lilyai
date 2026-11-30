@@ -109,11 +109,8 @@ export const tags = {
 // Outputs
 export const outputs = {
   list: () => request<Output[]>('/outputs'),
+  // The full text (stored in the database) with its citations.
   get: (id: string) => request<OutputDetail>(`/outputs/${id}`),
-  downloadUrl: (id: string) =>
-    request<{ output_id: string; download_url: string; expires_in_seconds: number }>(
-      `/outputs/${id}/download`,
-    ),
 }
 
 // Integrations
