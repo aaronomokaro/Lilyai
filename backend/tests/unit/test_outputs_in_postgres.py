@@ -4,6 +4,7 @@ S3; the viewer reads them from the database. S3 is only read for older
 outputs that have no stored content.
 """
 
+import datetime
 import uuid
 
 import pytest
@@ -110,3 +111,31 @@ def test_presigned_download_endpoint_is_gone():
     paths = {r.path for r in outputs_api.router.routes}
     assert "/outputs/{output_id}/download" not in paths
     assert "/outputs/{output_id}" in paths
+
+
+@pytest.mark.asyncio
+async def test_sources_searched_are_stored_for_the_download_header(no_s3):
+    db = FakeDb()
+    await outgen.store_output(
+        formatted_content="x", output_type="executive_briefing",
+        user_id=str(uuid.uuid4()), organisation_id=None, tier="free", db=db,
+        sources="both",
+    )
+    (row,) = db.added
+    assert row.output_metadata["sources"] == "both"
+
+
+@pytest.mark.asyncio
+async def test_output_detail_returns_sources_searched(monkeypatch, no_s3):
+    row = Output(
+        id=uuid.uuid4(), user_id=uuid.uuid4(), output_type="executive_briefing",
+        format="txt", content="t", status="ready", is_permanent=True,
+        output_metadata={"citations": [], "sources": "law"},
+        created_at=datetime.datetime(2026, 11, 30, 21, 38),
+    )
+    monkeypatch.setattr(outputs_api, "_get_ready_output", lambda *a: row)
+    monkeypatch.setattr(outputs_api, "annotate_citations", lambda *a: None)
+    detail = await outputs_api.get_output(str(row.id), db=None, current_user=None)
+    assert detail["sources"] == "law"
+    row.output_metadata = {"citations": []}  # older output
+    assert (await outputs_api.get_output(str(row.id), db=None, current_user=None))["sources"] is None

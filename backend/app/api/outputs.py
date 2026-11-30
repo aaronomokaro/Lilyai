@@ -103,6 +103,8 @@ async def get_output(
         **_summary(output),
         "content": content,
         "citations": citations,
+        # null for outputs made before this was recorded
+        "sources": (output.output_metadata or {}).get("sources"),
     }
 
 

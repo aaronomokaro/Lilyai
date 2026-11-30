@@ -1,10 +1,10 @@
+import { MARK_RE, citationIndex } from '@/lib/citationNumbers'
 import type { Citation } from '@/types/api'
 
 // Citation marks in answer text, shown as numbered [n] with a hover popover.
 // Numbering aligns with the Sources list (citation index).
 //  - [L1] / [D2]: referenced answers, matched to citations by id
 //  - [Document: X, Page: Y, Chunk: Z]: older answers, matched by location
-const MARK_RE = /(\[Document:[^\]]+\]|\[[LD]\d+\])/g
 
 // A law citation's formal reference, linked only when the backend gave a url
 // (it does so only for links checked "ok", so a broken link is never shown).
@@ -87,22 +87,13 @@ export function CitationMark({ text, citations }: { text: string; citations: Cit
         // marks sit at odd indices of the split array
         if (i % 2 === 0) return <span key={i}>{part}</span>
 
-        const idMatch = part.match(/^\[([LD]\d+)\]$/)
-        let idx = -1
-        let title = part
-        if (idMatch) {
-          idx = citations.findIndex(c => c.id === idMatch[1])
-          const c = citations[idx]
-          title = c ? (c.source === 'law' ? c.reference ?? idMatch[1] : `${c.filename} · p.${c.page_number}`) : idMatch[1]
-        } else {
-          const m = part.match(/\[Document: (.+?), Page: (\d+), Chunk: (\d+)\]/)
-          if (!m) return <span key={i}>{part}</span>
-          const [, filename, page, chunk] = m
-          idx = citations.findIndex(
-            c => c.filename === filename && Number(c.page_number) === Number(page) && Number(c.chunk_index) === Number(chunk)
-          )
-          title = `${filename} · p.${page} §${chunk}`
-        }
+        // Same numbering as the downloaded file (lib/citationNumbers).
+        const idx = citationIndex(part, citations)
+        const c = idx >= 0 ? citations[idx] : null
+        const doc = part.match(/\[Document: (.+?), Page: (\d+), Chunk: (\d+)\]/)
+        const title = c
+          ? (c.source === 'law' ? c.reference ?? c.id ?? part : `${c.filename} · p.${c.page_number}`)
+          : doc ? `${doc[1]} · p.${doc[2]} §${doc[3]}` : part.slice(1, -1)
         const n = idx >= 0 ? idx + 1 : Math.floor(i / 2) + 1
         const cited = idx >= 0 ? citations[idx] : null
         return (

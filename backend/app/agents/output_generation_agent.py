@@ -218,6 +218,7 @@ async def store_output(
     db: Session,
     citations: Optional[List[dict]] = None,
     conversation_id: Optional[str] = None,
+    sources: Optional[str] = None,
 ) -> dict:
     # The text is stored in Postgres with the output (no S3 upload).
     output_id = uuid.uuid4()
@@ -245,6 +246,9 @@ async def store_output(
         output_metadata={
             "output_type_label": OUTPUT_TYPES.get(output_type, "Report"),
             "citations": citations or [],
+            # Which sources were searched ("law", "documents" or "both"),
+            # shown in the downloaded file's header.
+            "sources": sources,
         },
     )
     db.add(output_record)
@@ -301,7 +305,7 @@ async def generate_output(
         )
         return await _deliver_output(
             formatted_content, citations, output_type, request,
-            user_id, organisation_id, tier, db, conversation_id,
+            user_id, organisation_id, tier, db, conversation_id, sources,
         )
 
     if not source_material:
@@ -336,7 +340,7 @@ async def generate_output(
     citations = build_citations(formatted_content, chunks)
     return await _deliver_output(
         formatted_content, citations, output_type, request,
-        user_id, organisation_id, tier, db, conversation_id,
+        user_id, organisation_id, tier, db, conversation_id, SOURCE_DOCUMENTS,
     )
 
 
@@ -407,6 +411,7 @@ async def _deliver_output(
     tier: str,
     db: Session,
     conversation_id: Optional[str],
+    sources: Optional[str] = None,
 ) -> dict:
     # Every generated output is always kept in Outputs...
     output_info = await store_output(
@@ -418,6 +423,7 @@ async def _deliver_output(
         db=db,
         citations=citations,
         conversation_id=conversation_id,
+        sources=sources,
     )
 
     # ...and is also the answer in the conversation, so history and

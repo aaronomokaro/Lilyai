@@ -113,6 +113,8 @@ export interface Output {
 export interface OutputDetail extends Output {
   content: string
   citations: Citation[]
+  // Sources searched: 'law' | 'documents' | 'both'; null for older outputs
+  sources?: string | null
 }
 
 export interface UsageStats {

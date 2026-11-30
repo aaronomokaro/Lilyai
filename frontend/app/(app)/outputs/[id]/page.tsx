@@ -7,7 +7,7 @@ import { CitedText, SourceRow } from '@/components/ui/CitationMark'
 import { SOURCES_DIFFER_NOTE, sourcesDiffer } from '@/lib/sourcesDiffer'
 import { outputs as outputsApi } from '@/lib/api'
 import { formatDateTime } from '@/lib/datetime'
-import { outputFilename } from '@/lib/outputFile'
+import { outputDocument, outputFilename } from '@/lib/outputFile'
 import type { OutputDetail } from '@/types/api'
 
 // lib/api errors read "API <status>: <body>"
@@ -40,10 +40,11 @@ export default function OutputDetailPage() {
       .finally(() => setLoading(false))
   }, [id])
 
-  // The text is already loaded from the database: save it as a .txt file.
+  // The text is already loaded from the database: save it as a .txt file
+  // with a header, the app's citation numbers and a Sources section.
   function handleDownload() {
     if (!output) return
-    const blob = new Blob([output.content], { type: 'text/plain;charset=utf-8' })
+    const blob = new Blob([outputDocument(output)], { type: 'text/plain;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
