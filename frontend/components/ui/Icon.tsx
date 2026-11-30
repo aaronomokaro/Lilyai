@@ -24,6 +24,8 @@ const PATHS: Record<string, React.ReactNode> = {
   clock:     <><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></>,
   bolt:      <path d="M13 3L5 13h6l-1 8 8-10h-6z"/>,
   trash:     <><path d="M5 7h14M9 7V5h6v2M7 7l1 13h8l1-13"/></>,
+  archive:   <><rect x="3.5" y="4.5" width="17" height="4" rx="1"/><path d="M5 8.5v10.5h14V8.5M10 12.5h4"/></>,
+  restore:   <><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/></>,
   link:      <><path d="M9 14.5l6-6"/><path d="M11 6.5l1.5-1.5a3.5 3.5 0 0 1 5 5L16 11.5M8 12.5l-1.5 1.5a3.5 3.5 0 0 0 5 5L13 17.5"/></>,
   quote:     <><path d="M9 7c-2.5 1-4 3-4 6v4h5v-5H6.5c.2-2 1.2-3.2 3-4zM19 7c-2.5 1-4 3-4 6v4h5v-5h-3.5c.2-2 1.2-3.2 3-4z"/></>,
   open:      <><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 4v16"/></>,

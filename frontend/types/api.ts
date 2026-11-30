@@ -7,6 +7,10 @@ export interface Document {
   page_count: number | null
   status: 'pending' | 'processing' | 'ready' | 'failed'
   doc_type: string | null
+  // active: usable everywhere; archived: hidden from search and actions,
+  // restorable. Deleted documents are never returned.
+  state?: 'active' | 'archived'
+  archived_at?: string | null
   created_at: string
   updated_at: string
   tags?: Tag[]

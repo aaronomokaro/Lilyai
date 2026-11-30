@@ -316,10 +316,14 @@ async def get_collection_document_ids(
             detail="Collection not found.",
         )
 
+    # Archived and deleted documents stay linked (an archived one comes back
+    # with its collections on restore) but are not usable, so not returned.
     collection_documents = (
         db.query(CollectionDocument)
+        .join(Document, Document.id == CollectionDocument.document_id)
         .filter(
             CollectionDocument.collection_id == collection_id,
+            Document.is_active == True,
         )
         .all()
     )

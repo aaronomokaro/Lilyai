@@ -1,5 +1,7 @@
 import uuid
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from sqlalchemy.orm import Session
 
@@ -11,6 +13,7 @@ from app.models.document import Document
 from app.models.organisation import User
 from app.models.processing import ProcessingJob
 from app.models.subscription import Subscription
+from app.services import document_lifecycle as lifecycle
 from app.services.document_extractor import get_page_count
 from app.services.document_validator import validate_document
 from app.services.s3_service import build_s3_key, upload_document
@@ -166,33 +169,61 @@ async def search_documents(
     ]
 
 
+def _document_json(doc: Document) -> dict:
+    return {
+        "id": str(doc.id),
+        "filename": doc.filename,
+        "file_type": doc.file_type,
+        "file_size_bytes": doc.file_size_bytes,
+        "page_count": doc.page_count,
+        "status": doc.status,
+        "doc_type": doc.doc_type,
+        "state": doc.state,
+        "archived_at": doc.archived_at.isoformat() if doc.archived_at else None,
+        "created_at": doc.created_at.isoformat(),
+    }
+
+
 @router.get("/")
 async def list_documents(
+    state: Literal["active", "archived"] = "active",
     db: Session = Depends(get_rls_db),
     current_user: User = Depends(get_current_user),
 ):
-    documents = (
+    """The library (active documents), or with state=archived the archive."""
+    query = db.query(Document).filter(Document.user_id == current_user.id)
+    if state == "archived":
+        query = query.filter(
+            Document.archived_at.isnot(None), Document.deleted_at.is_(None)
+        ).order_by(Document.archived_at.desc())
+    else:
+        query = query.filter(Document.is_active == True).order_by(
+            Document.created_at.desc()
+        )
+    return [_document_json(doc) for doc in query.all()]
+
+
+def _owned_document(db: Session, user: User, document_id: uuid.UUID) -> Document:
+    """The user's document unless it is deleted (deleted documents are gone)."""
+    document = (
         db.query(Document)
         .filter(
-            Document.user_id == current_user.id,
-            Document.is_active == True,
+            Document.id == document_id,
+            Document.user_id == user.id,
+            Document.deleted_at.is_(None),
         )
-        .order_by(Document.created_at.desc())
-        .all()
+        .first()
     )
+    if not document or document.state == lifecycle.STATE_DELETED:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found.",
+        )
+    return document
 
-    return [
-        {
-            "id": str(doc.id),
-            "filename": doc.filename,
-            "file_type": doc.file_type,
-            "file_size_bytes": doc.file_size_bytes,
-            "page_count": doc.page_count,
-            "status": doc.status,
-            "created_at": doc.created_at.isoformat(),
-        }
-        for doc in documents
-    ]
+
+def _lifecycle_http_error(e: lifecycle.LifecycleError) -> HTTPException:
+    return HTTPException(status_code=e.status_code, detail=e.message)
 
 
 @router.get("/{document_id}")
@@ -201,55 +232,62 @@ async def get_document(
     db: Session = Depends(get_rls_db),
     current_user: User = Depends(get_current_user),
 ):
-    document = (
-        db.query(Document)
-        .filter(
-            Document.id == document_id,
-            Document.user_id == current_user.id,
-            Document.is_active == True,
-        )
-        .first()
-    )
-
-    if not document:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Document not found.",
-        )
-
-    return {
-        "id": str(document.id),
-        "filename": document.filename,
-        "file_type": document.file_type,
-        "file_size_bytes": document.file_size_bytes,
-        "page_count": document.page_count,
-        "status": document.status,
-        "doc_type": document.doc_type,
-        "created_at": document.created_at.isoformat(),
-    }
+    # Archived documents can be opened (to restore or delete them); deleted
+    # ones cannot.
+    return _document_json(_owned_document(db, current_user, document_id))
 
 
-@router.delete("/{document_id}", status_code=204)
+@router.post("/{document_id}/archive")
 async def archive_document(
     document_id: uuid.UUID,
+    request: Request,
     db: Session = Depends(get_rls_db),
     current_user: User = Depends(get_current_user),
 ):
-    document = (
-        db.query(Document)
-        .filter(
-            Document.id == document_id,
-            Document.user_id == current_user.id,
-            Document.is_active == True,
+    """Hide a document from search and every action, keeping its content."""
+    document = _owned_document(db, current_user, document_id)
+    try:
+        lifecycle.archive_document(
+            db, document, lifecycle.Actor.from_request(current_user, request)
         )
-        .first()
-    )
+    except lifecycle.LifecycleError as e:
+        raise _lifecycle_http_error(e)
+    return _document_json(document)
 
-    if not document:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Document not found.",
+
+@router.post("/{document_id}/restore")
+async def restore_document(
+    document_id: uuid.UUID,
+    request: Request,
+    db: Session = Depends(get_rls_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Bring an archived document back into search and every action."""
+    document = _owned_document(db, current_user, document_id)
+    try:
+        lifecycle.restore_document(
+            db, document, lifecycle.Actor.from_request(current_user, request)
         )
+    except lifecycle.LifecycleError as e:
+        raise _lifecycle_http_error(e)
+    return _document_json(document)
 
-    document.is_active = False
-    db.commit()
+
+@router.delete("/{document_id}", status_code=204)
+async def delete_document(
+    document_id: uuid.UUID,
+    request: Request,
+    db: Session = Depends(get_rls_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Delete a document (active or archived): its content is removed and its
+    metadata row and an audit entry are kept. See document_lifecycle.
+    """
+    document = _owned_document(db, current_user, document_id)
+    try:
+        lifecycle.delete_document(
+            db, document, lifecycle.Actor.from_request(current_user, request)
+        )
+    except lifecycle.LifecycleError as e:
+        raise _lifecycle_http_error(e)

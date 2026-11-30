@@ -746,3 +746,17 @@ a { color: inherit; text-decoration: none; }
 .src-row.law .src-title a:hover, .cite-pop .cp-doc a { color: var(--accent); }
 .answer-note { margin-top: 12px; font-size: 12.5px; color: var(--ink-faint); }
 
+/* document archive / delete */
+.lib-head-right { display: flex; align-items: center; gap: 14px; }
+.shelf-seg button { width: auto; padding: 0 12px; font-size: 12.5px; font-family: inherit; }
+.shelf-note { margin: 0 0 18px; font-size: 13px; color: var(--ink-soft); }
+.doc-actions { display: flex; gap: 2px; justify-content: flex-end; margin-left: auto; }
+.doc-actions .lmore { color: var(--ink-ghost); display: grid; place-items: center; border-radius: 6px; width: 28px; height: 28px; border: 0; background: transparent; cursor: pointer; padding: 0; }
+.doc-actions .lmore svg { width: 16px; height: 16px; }
+.doc-actions .lmore:hover { color: var(--ink); background: var(--paper-3); }
+.doc-actions .lmore.danger:hover { color: var(--danger); background: var(--danger-tint); }
+.doc-actions .lmore:disabled { opacity: .35; cursor: not-allowed; }
+.lrow { grid-template-columns: 34px 1fr 120px 110px 90px 62px; }
+.src-row.unavailable { cursor: default; }
+.src-row.unavailable .src-title { color: var(--ink-faint); }
+.src-row.unavailable .src-loc { font-style: italic; }

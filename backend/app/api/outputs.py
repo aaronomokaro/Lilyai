@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.services.conversation_service import build_citations
+from app.services.document_lifecycle import annotate_citations
 from app.core.dependencies import get_current_user, get_rls_db
 from app.models.organisation import User
 from app.models.output import Output
@@ -102,9 +103,14 @@ async def get_output(
         )
 
     # Outputs created before citations were stored: parse them from the text.
-    citations = (output.output_metadata or {}).get("citations") or build_citations(
-        content, []
-    )
+    citations = [
+        dict(c)
+        for c in (
+            (output.output_metadata or {}).get("citations")
+            or build_citations(content, [])
+        )
+    ]
+    annotate_citations(db, [citations])
 
     return {
         **_summary(output),

@@ -10,6 +10,7 @@ from app.models.conversation import Conversation, ConversationTurn, Query
 from app.models.organisation import User
 from app.models.output import Output
 from app.services.conversation_service import conversation_title
+from app.services.document_lifecycle import annotate_citations
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
 
@@ -173,9 +174,11 @@ async def get_conversation_messages(
         }
 
         if turn.role == "assistant":
-            message["citations"] = (
-                turn.citations or legacy_citations.get(turn.query_id) or []
-            )
+            # Copies: annotating must not touch the stored JSON.
+            message["citations"] = [
+                dict(c)
+                for c in (turn.citations or legacy_citations.get(turn.query_id) or [])
+            ]
             output = outputs.get(turn.output_id) if turn.output_id else None
             if output:
                 meta = output.output_metadata or {}
@@ -188,6 +191,9 @@ async def get_conversation_messages(
                 }
 
         messages.append(message)
+
+    # Citations of archived or deleted documents say so and open nothing.
+    annotate_citations(db, [m["citations"] for m in messages if "citations" in m])
 
     return {
         "conversation_id": str(conversation_id),

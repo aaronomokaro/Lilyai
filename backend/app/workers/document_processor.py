@@ -9,7 +9,11 @@ from app.models.processing import Chunk, ProcessingJob
 from app.services.chunking_service import chunk_document, chunk_document_by_pages
 from app.services.document_extractor import extract_pages, extract_text
 from app.services.embedding_service import embed_chunks
-from app.services.qdrant_service import ensure_collection_exists, store_chunks
+from app.services.qdrant_service import (
+    delete_document_chunks,
+    ensure_collection_exists,
+    store_chunks,
+)
 from app.services.s3_service import download_document
 
 settings = get_settings()
@@ -69,6 +73,12 @@ def process_document(self, document_id: str, user_id: str, organisation_id: str 
 
         if not document:
             raise ValueError(f"Document {document_id} not found")
+        if document.deleted_at is not None:
+            # Deleted before processing started: nothing to index.
+            if job:
+                job.status = "cancelled"
+                db.commit()
+            return
 
         # Step 3 - download from S3
         file_content = await_sync(download_document(document.s3_key))
@@ -98,6 +108,16 @@ def process_document(self, document_id: str, user_id: str, organisation_id: str 
         # Step 7 - ensure Qdrant collection exists and store vectors
         ensure_collection_exists()
         store_chunks(embedded_chunks)
+
+        # A delete while this was running removed the vectors that existed
+        # then; remove the ones just stored and stop.
+        db.refresh(document)
+        if document.deleted_at is not None:
+            delete_document_chunks(document_id)
+            if job:
+                job.status = "cancelled"
+                db.commit()
+            return
 
         # Step 8 - store chunks in PostgreSQL
         chunk_records = []

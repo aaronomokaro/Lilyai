@@ -15,6 +15,7 @@ from app.core.prompt_guard import validate_question
 from app.models.conversation import Conversation
 from app.models.organisation import User
 from app.models.subscription import Subscription
+from app.services.document_lifecycle import split_usable
 from app.services.answer_sources import resolve_sources
 from app.services.query_service import user_has_documents
 
@@ -150,6 +151,23 @@ async def ask_question(
         conversation.sources = remembered
         db.commit()
 
+    # Only active documents can be used. Selected documents that have since
+    # been archived or deleted are left out; if none is left, say so rather
+    # than silently searching all documents instead.
+    document_ids, unusable = split_usable(
+        db, current_user.id, request.document_ids or []
+    )
+    if request.document_ids and not document_ids:
+        names = ", ".join(f"{d.filename} ({d.state})" for d in unusable)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"The selected documents can't be used: {names}."
+                if names
+                else "The selected documents were not found."
+            ),
+        )
+
     # Increment counters after limit check passes - count this query
     await increment_usage_counters(str(current_user.id))
 
@@ -161,7 +179,7 @@ async def ask_question(
             str(current_user.organisation_id) if current_user.organisation_id else None
         ),
         tier=tier,
-        document_ids=request.document_ids or [],
+        document_ids=document_ids,
         db=db,
         sources=choice.sources,
         has_documents=has_documents,

@@ -6,7 +6,10 @@ import { Icon } from '@/components/ui/Icon'
 import { DocThumb } from '@/components/ui/DocThumb'
 import { StatusTag } from '@/components/ui/StatusTag'
 import { documents as docsApi } from '@/lib/api'
+import { DELETE_CONFIRM } from '@/lib/documentActions'
 import type { Document } from '@/types/api'
+
+type View = 'active' | 'archived'
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`
@@ -32,24 +35,29 @@ export default function DocumentsPage() {
   const [search, setSearch] = useState('')
   const [drag, setDrag] = useState(false)
   const [uploading, setUploading] = useState(false)
+  // Library (active documents) or Archive
+  const [shelf, setShelf] = useState<View>('active')
 
-  // Initial load
+  // Load the current shelf
   useEffect(() => {
-    docsApi.list()
-      .then(setDocs)
-      .catch(e => setError(errMsg(e)))
-      .finally(() => setLoading(false))
-  }, [])
+    let live = true
+    docsApi.list(shelf)
+      .then(d => { if (live) setDocs(d) })
+      .catch(e => { if (live) setError(errMsg(e)) })
+      .finally(() => { if (live) setLoading(false) })
+    return () => { live = false }
+  }, [shelf])
 
   // Poll while any document is still processing
   useEffect(() => {
+    if (shelf !== 'active') return
     const hasProcessing = docs.some(d => d.status === 'processing' || d.status === 'pending')
     if (!hasProcessing) return
     const t = setTimeout(() => {
       docsApi.list().then(setDocs).catch(() => {})
     }, 3000)
     return () => clearTimeout(t)
-  }, [docs])
+  }, [docs, shelf])
 
   async function handleFiles(files: FileList | null) {
     if (!files || files.length === 0) return
@@ -66,15 +74,50 @@ export default function DocumentsPage() {
     }
   }
 
-  async function handleDelete(id: string, e: React.MouseEvent) {
+  function switchShelf(v: View) {
+    if (v === shelf) return
+    setLoading(true)
+    setDocs([])
+    setShelf(v)
+  }
+
+  // Every action takes the document off the current shelf.
+  async function act(d: Document, action: 'archive' | 'restore' | 'delete', e: React.MouseEvent) {
     e.stopPropagation()
-    if (!confirm('Delete this document?')) return
+    if (action === 'delete' && !confirm(DELETE_CONFIRM(d.filename))) return
+    setError(null)
     try {
-      await docsApi.delete(id)
-      setDocs(p => p.filter(d => d.id !== id))
+      await docsApi[action](d.id)
+      setDocs(p => p.filter(x => x.id !== d.id))
     } catch (err) {
       setError(errMsg(err))
     }
+  }
+
+  function actions(d: Document) {
+    const busy = d.status === 'pending' || d.status === 'processing'
+    return (
+      <div className="doc-actions">
+        {shelf === 'active' ? (
+          <button
+            className="lmore"
+            onClick={e => act(d, 'archive', e)}
+            disabled={busy}
+            title={busy ? 'Available once processing finishes' : 'Archive: hide from search, keep the content'}
+            aria-label={`Archive ${d.filename}`}
+          >
+            <Icon name="archive" />
+          </button>
+        ) : (
+          <button className="lmore" onClick={e => act(d, 'restore', e)} title="Restore to the library" aria-label={`Restore ${d.filename}`}>
+            <Icon name="restore" />
+          </button>
+        )}
+        <button className="lmore danger" onClick={e => act(d, 'delete', e)} title="Delete permanently" aria-label={`Delete ${d.filename}`}>
+          <Icon name="trash" />
+        </button>
+      </div>
+    )
   }
 
   const toggleTag = (t: string) =>
@@ -98,14 +141,27 @@ export default function DocumentsPage() {
         <div className="lib-head">
           <div>
             <div className="eyebrow" style={{ marginBottom: 8 }}>Workspace</div>
-            <h1 className="h-page">Library</h1>
+            <h1 className="h-page">{shelf === 'active' ? 'Library' : 'Archive'}</h1>
           </div>
-          <span className="count-note">{filtered.length} of {docs.length} document{docs.length !== 1 ? 's' : ''}</span>
+          <div className="lib-head-right">
+            <div className="seg shelf-seg" role="tablist" aria-label="Show">
+              <button role="tab" aria-selected={shelf === 'active'} className={shelf === 'active' ? 'on' : ''} onClick={() => switchShelf('active')}>Library</button>
+              <button role="tab" aria-selected={shelf === 'archived'} className={shelf === 'archived' ? 'on' : ''} onClick={() => switchShelf('archived')}>Archived</button>
+            </div>
+            <span className="count-note">{filtered.length} of {docs.length} document{docs.length !== 1 ? 's' : ''}</span>
+          </div>
         </div>
 
         {error && <div className="err-banner">{error}</div>}
 
+        {shelf === 'archived' && (
+          <div className="shelf-note">
+            Archived documents are hidden from search, answers and every other action. Their content is kept: restore one to use it again.
+          </div>
+        )}
+
         {/* dropzone */}
+        {shelf === 'active' && (
         <label
           className={`dropzone${drag ? ' drag' : ''}${uploading ? ' drag' : ''}`}
           onDragOver={e => { e.preventDefault(); setDrag(true) }}
@@ -134,6 +190,7 @@ export default function DocumentsPage() {
           </div>
           <div className="dz-formats">PDF · DOCX · TXT<br />up to 200 MB</div>
         </label>
+        )}
 
         {/* toolbar */}
         <div className="lib-toolbar">
@@ -175,8 +232,14 @@ export default function DocumentsPage() {
         ) : filtered.length === 0 ? (
           <div className="empty">
             <Icon name="library" style={{ width: 32, height: 32, margin: '0 auto 14px', display: 'block' }} />
-            <div className="e-title">{docs.length === 0 ? 'Your library is empty' : 'Nothing matches'}</div>
-            <div className="e-sub">{docs.length === 0 ? 'Upload documents above to get started.' : 'Try clearing your filters.'}</div>
+            <div className="e-title">
+              {docs.length > 0 ? 'Nothing matches' : shelf === 'active' ? 'Your library is empty' : 'Nothing archived'}
+            </div>
+            <div className="e-sub">
+              {docs.length > 0 ? 'Try clearing your filters.'
+                : shelf === 'active' ? 'Upload documents above to get started.'
+                : 'Archive a document from the library to hide it without deleting it.'}
+            </div>
           </div>
         ) : view === 'grid' ? (
           <div className="doc-grid">
@@ -188,6 +251,7 @@ export default function DocumentsPage() {
                 <div className="gcard-foot">
                   <StatusTag status={d.status} />
                   <span className="pill">{formatBytes(d.file_size_bytes)}</span>
+                  {actions(d)}
                 </div>
               </article>
             ))}
@@ -212,9 +276,7 @@ export default function DocumentsPage() {
                 <div className="lcell">{(d.doc_type ?? d.file_type).toUpperCase()}</div>
                 <div className="lcell">{formatDate(d.created_at)}</div>
                 <div><StatusTag status={d.status} /></div>
-                <div className="lmore" onClick={(e) => handleDelete(d.id, e)} title="Delete">
-                  <Icon name="trash" />
-                </div>
+                {actions(d)}
               </div>
             ))}
           </div>

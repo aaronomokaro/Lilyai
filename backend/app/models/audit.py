@@ -2,7 +2,7 @@ import uuid
 
 from sqlalchemy import BigInteger, Boolean, Column, DateTime, ForeignKey, String, Text
 from sqlalchemy.dialects.postgresql import INET, JSONB, UUID
-from sqlalchemy.sql import func
+from sqlalchemy.sql import func, text
 
 from app.core.database import Base
 
@@ -29,7 +29,12 @@ class AuditLog(Base):
     ip_address = Column(INET, nullable=True)
     user_agent = Column(Text, nullable=True)
     log_metadata = Column(JSONB, nullable=False, default=dict)
-    sequence_number = Column(BigInteger, autoincrement=True, nullable=False)
+    # Filled by the database from its own sequence (see migration f3a7c9e2b1d4).
+    sequence_number = Column(
+        BigInteger,
+        nullable=False,
+        server_default=text("nextval('audit_logs_sequence_number_seq')"),
+    )
     occurred_at = Column(DateTime, nullable=False, server_default=func.now())
 
 

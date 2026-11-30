@@ -1,3 +1,4 @@
+import asyncio
 from typing import List
 
 from fastapi import HTTPException, status
@@ -148,10 +149,25 @@ async def search_chunks(
             )
         )
 
+    # Archived and deleted documents are never searched, whoever the caller
+    # is. Archived documents keep their vectors; deleted ones should have none
+    # left, but are excluded too in case removing them failed part way.
+    # (document_id is already indexed, so this needs no collection change.)
+    from app.services.document_lifecycle import lookup_unusable_document_ids
+
+    excluded = await asyncio.to_thread(
+        lookup_unusable_document_ids, user_id, organisation_id
+    )
+    must_not = (
+        [FieldCondition(key="document_id", match=MatchAny(any=excluded))]
+        if excluded
+        else None
+    )
+
     results = await client.search(
         collection_name=COLLECTION_NAME,
         query_vector=query_vector,
-        query_filter=Filter(must=must_conditions),
+        query_filter=Filter(must=must_conditions, must_not=must_not),
         limit=top_k,
         with_payload=True,
     )
@@ -290,10 +306,26 @@ async def search_law(query_vector: List[float], top_k: int = 5) -> List[dict]:
     ]
 
 
+def _document_filter(document_id: str) -> Filter:
+    return Filter(
+        must=[FieldCondition(key="document_id", match=MatchValue(value=document_id))]
+    )
+
+
+def count_document_vectors(document_id: str) -> int:
+    client = get_qdrant_client()
+    return client.count(
+        collection_name=COLLECTION_NAME,
+        count_filter=_document_filter(document_id),
+        exact=True,
+    ).count
+
+
 def delete_document_chunks(document_id: str) -> None:
     client = get_qdrant_client()
     client.delete(
         collection_name=COLLECTION_NAME,
+        wait=True,
         points_selector=Filter(
             must=[
                 FieldCondition(

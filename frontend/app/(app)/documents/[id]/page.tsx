@@ -6,6 +6,7 @@ import { Icon } from '@/components/ui/Icon'
 import { DocThumb } from '@/components/ui/DocThumb'
 import { StatusTag } from '@/components/ui/StatusTag'
 import { documents as docsApi } from '@/lib/api'
+import { DELETE_CONFIRM } from '@/lib/documentActions'
 import type { Document } from '@/types/api'
 
 function formatBytes(bytes: number) {
@@ -39,13 +40,26 @@ export default function DocumentDetailPage() {
       .finally(() => setLoading(false))
   }, [id])
 
+  const [actionError, setActionError] = useState<string | null>(null)
+  const archived = doc?.state === 'archived'
+
   async function handleDelete() {
-    if (!doc || !confirm('Delete this document?')) return
+    if (!doc || !confirm(DELETE_CONFIRM(doc.filename))) return
     try {
       await docsApi.delete(doc.id)
       router.push('/documents')
     } catch (e) {
-      setError(errMsg(e))
+      setActionError(errMsg(e))
+    }
+  }
+
+  async function handleArchiveToggle() {
+    if (!doc) return
+    setActionError(null)
+    try {
+      setDoc(await (archived ? docsApi.restore(doc.id) : docsApi.archive(doc.id)))
+    } catch (e) {
+      setActionError(errMsg(e))
     }
   }
 
@@ -96,15 +110,22 @@ export default function DocumentDetailPage() {
           </div>
         </div>
 
-        {doc.status === 'failed' && (
+        {actionError && <div className="err-banner">{actionError}</div>}
+
+        {archived && (
+          <div className="card" style={{ padding: '18px 20px', color: 'var(--ink-soft)', fontSize: 13.5 }}>
+            This document is archived. It is hidden from search, answers and every other action, and its content is kept. Restore it to use it again.
+          </div>
+        )}
+        {!archived && doc.status === 'failed' && (
           <div className="err-banner">Processing failed for this document. Try re-uploading it.</div>
         )}
-        {(doc.status === 'processing' || doc.status === 'pending') && (
+        {!archived && (doc.status === 'processing' || doc.status === 'pending') && (
           <div className="card" style={{ padding: '18px 20px', color: 'var(--ink-soft)', fontSize: 13.5 }}>
             LilyAI is still reading and indexing this document. It will be available to query once ready.
           </div>
         )}
-        {doc.status === 'ready' && (
+        {!archived && doc.status === 'ready' && (
           <div className="card" style={{ padding: '18px 20px', color: 'var(--ink-soft)', fontSize: 13.5 }}>
             This document is indexed and ready. Ask LilyAI a question and it will cite passages from here.
           </div>
@@ -113,8 +134,16 @@ export default function DocumentDetailPage() {
 
       <div className="meta-col">
         <div className="meta-actions">
-          <button className="btn accent" onClick={() => router.push('/query')} disabled={doc.status !== 'ready'}>
+          <button className="btn accent" onClick={() => router.push('/query')} disabled={doc.status !== 'ready' || archived}>
             <Icon name="ask" /> Ask about this document
+          </button>
+          <button
+            className="btn"
+            onClick={handleArchiveToggle}
+            disabled={!archived && (doc.status === 'pending' || doc.status === 'processing')}
+            title={archived ? 'Bring it back into search and every action' : 'Hide from search and every action, keep the content'}
+          >
+            <Icon name={archived ? 'restore' : 'archive'} /> {archived ? 'Restore' : 'Archive'}
           </button>
           <button className="btn" onClick={handleDelete}>
             <Icon name="trash" /> Delete

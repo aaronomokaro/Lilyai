@@ -23,6 +23,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     const body = await res.text()
     throw new Error(`API ${res.status}: ${body}`)
   }
+  // 204 No Content (e.g. delete) has no body to parse.
+  if (res.status === 204) return undefined as T
   return res.json() as Promise<T>
 }
 
@@ -33,7 +35,9 @@ export const me = {
 
 // Documents
 export const documents = {
-  list: () => request<Document[]>('/documents'),
+  // The library, or with 'archived' the archive.
+  list: (state: 'active' | 'archived' = 'active') =>
+    request<Document[]>(state === 'archived' ? '/documents?state=archived' : '/documents'),
 
   // The backend requires an Idempotency-Key on upload and replays the cached
   // response for a repeated key (24h). One key per upload attempt: pass the
@@ -60,8 +64,16 @@ export const documents = {
     return res.json()
   },
 
+  // Permanent: removes the content; past answers keep the citation label.
   delete: (id: string) =>
     request<void>(`/documents/${id}`, { method: 'DELETE' }),
+
+  // Hidden from search and every action, content kept; restore brings it back.
+  archive: (id: string) =>
+    request<Document>(`/documents/${id}/archive`, { method: 'POST' }),
+
+  restore: (id: string) =>
+    request<Document>(`/documents/${id}/restore`, { method: 'POST' }),
 
   get: (id: string) =>
     request<Document>(`/documents/${id}`),
