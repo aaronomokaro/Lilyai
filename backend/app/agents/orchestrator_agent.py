@@ -268,7 +268,10 @@ async def orchestrate(
         )
 
     else:
-        # unknown or unhandled intent - treat as a query
+        # unknown or unhandled intent - treat as a query, over the sources the
+        # user chose. (General tax questions land here: the classifier's
+        # "query" category is about document content, so it often says
+        # "unknown" for them.)
         return await _run_query_workflow(
             request=request,
             user_id=user_id,
@@ -277,6 +280,8 @@ async def orchestrate(
             tier=tier,
             document_ids=document_ids,
             db=db,
+            sources=sources,
+            has_documents=has_documents,
         )
 
 
@@ -288,8 +293,11 @@ async def _run_query_workflow(
     tier,
     document_ids,
     db,
-    sources="documents",
-    has_documents=True,
+    *,
+    # Required, no default: a missing choice must fail loudly, not silently
+    # narrow the search to the user's documents.
+    sources,
+    has_documents,
 ):
     from uuid import UUID
 
