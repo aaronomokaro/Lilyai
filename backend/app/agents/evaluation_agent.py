@@ -98,7 +98,7 @@ async def check_faithfulness(
 
     async def _call():
         response = await client.messages.create(
-            model="claude-haiku-4-5-20251001",
+            model=settings.MODEL_HELPER,
             max_tokens=50,
             messages=[
                 {
@@ -130,7 +130,7 @@ async def check_relevance(
 
     async def _call():
         response = await client.messages.create(
-            model="claude-haiku-4-5-20251001",
+            model=settings.MODEL_HELPER,
             max_tokens=50,
             messages=[
                 {
@@ -162,7 +162,8 @@ def check_citation_completeness(answer: str) -> float:
     if not sentences:
         return 1.0
 
-    citation_pattern = r"\[Document: .+?, Page: .+?, Chunk: .+?\]"
+    # Old-style document marks, or the source ids used by referenced answers
+    citation_pattern = r"\[Document: .+?, Page: .+?, Chunk: .+?\]|\[[LD]\d+\]"
     cited_sentences = sum(1 for s in sentences if re.search(citation_pattern, s))
 
     return min(1.0, cited_sentences / max(len(sentences), 1))
@@ -277,7 +278,7 @@ async def evaluate_trajectory(
 
     async def _call():
         response = await client.messages.create(
-            model="claude-haiku-4-5-20251001",
+            model=settings.MODEL_HELPER,
             max_tokens=50,
             messages=[
                 {

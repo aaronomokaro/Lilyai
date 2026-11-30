@@ -166,7 +166,7 @@ async def run_review_extraction(
 
     async def _call():
         response = await client.messages.create(
-            model="claude-haiku-4-5-20251001",
+            model=settings.MODEL_HELPER,
             max_tokens=4096,
             messages=[
                 {
@@ -242,7 +242,7 @@ async def run_version_comparison(
 
     async def _call():
         response = await client.messages.create(
-            model="claude-haiku-4-5-20251001",
+            model=settings.MODEL_HELPER,
             max_tokens=4096,
             messages=[
                 {
@@ -298,7 +298,7 @@ async def run_data_aggregation(
 
     async def _call():
         response = await client.messages.create(
-            model="claude-haiku-4-5-20251001",
+            model=settings.MODEL_HELPER,
             max_tokens=4096,
             messages=[
                 {
@@ -360,7 +360,7 @@ async def run_reference_list(
 
     async def _call():
         response = await client.messages.create(
-            model="claude-haiku-4-5-20251001",
+            model=settings.MODEL_HELPER,
             max_tokens=2048,
             messages=[
                 {

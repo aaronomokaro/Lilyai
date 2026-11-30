@@ -121,7 +121,7 @@ async def classify_intent(request: str) -> str:
     # Uncertain - escalate to Haiku
     client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
     response = await client.messages.create(
-        model="claude-haiku-4-5-20251001",
+        model=settings.MODEL_CLASSIFIER,
         max_tokens=150,
         messages=[
             {
@@ -163,8 +163,16 @@ async def orchestrate(
     tier: str,
     document_ids: list,
     db,
+    sources: str = "documents",
+    has_documents: bool = True,
 ) -> dict:
-    intent = await classify_intent(request)
+    # The document workflows (risk analysis, extraction, comparison, ...) work
+    # on the user's documents, so a question asked of UK law only is always
+    # answered as a query.
+    if sources == "law":
+        intent = "query"
+    else:
+        intent = await classify_intent(request)
 
     # Notify frontend of progress
     await manager.send_to_user(
@@ -194,6 +202,8 @@ async def orchestrate(
             tier=tier,
             document_ids=document_ids,
             db=db,
+            sources=sources,
+            has_documents=has_documents,
         )
 
     elif intent == "risk_analysis":
@@ -271,7 +281,15 @@ async def orchestrate(
 
 
 async def _run_query_workflow(
-    request, user_id, conversation_id, organisation_id, tier, document_ids, db
+    request,
+    user_id,
+    conversation_id,
+    organisation_id,
+    tier,
+    document_ids,
+    db,
+    sources="documents",
+    has_documents=True,
 ):
     from uuid import UUID
 
@@ -292,6 +310,8 @@ async def _run_query_workflow(
         db=db,
         document_ids=document_ids,
         result=answer,
+        sources=sources,
+        has_documents=has_documents,
     ):
         pass  # tokens are streamed to the client inside process_query
 

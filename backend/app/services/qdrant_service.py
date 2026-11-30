@@ -261,6 +261,35 @@ def delete_law_points(client: QdrantClient, point_ids: List[str]) -> None:
         client.delete(collection_name=LAW_LIBRARY_COLLECTION, points_selector=point_ids)
 
 
+async def search_law(query_vector: List[float], top_k: int = 5) -> List[dict]:
+    """
+    Semantic search over the law library. Public material only: there is no
+    user or organisation filter because the collection holds no user data.
+    Results use the same keys as search_chunks (chunk_id, content, score) so
+    BM25 and RRF work on them unchanged, plus source="law" and the payload.
+    """
+    client = get_async_qdrant_client()
+    try:
+        results = await client.search(
+            collection_name=LAW_LIBRARY_COLLECTION,
+            query_vector=query_vector,
+            limit=top_k,
+            with_payload=True,
+        )
+    finally:
+        await client.close()
+    return [
+        {
+            "chunk_id": str(r.id),
+            "source": "law",
+            "content": r.payload["text"],
+            "payload": r.payload,
+            "score": r.score,
+        }
+        for r in results
+    ]
+
+
 def delete_document_chunks(document_id: str) -> None:
     client = get_qdrant_client()
     client.delete(

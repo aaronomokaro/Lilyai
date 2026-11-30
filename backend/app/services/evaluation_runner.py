@@ -105,15 +105,24 @@ async def run_evaluation(
                 document_ids=None,
             )
 
-            from app.services.claude_service import generate_answer
+            # Same answer path as live queries (MODEL_ANSWER, cached system
+            # prompt, [D1]-style citations checked against the sources), so the
+            # benchmark measures what users get.
+            from app.services.claude_service import generate_referenced_answer
+            from app.services.referenced_answers import (
+                assign_ids,
+                build_sources_xml,
+                check_citations,
+            )
 
+            sources = assign_ids(chunks)
             full_answer = ""
-            async for token in generate_answer(
+            async for token in generate_referenced_answer(
                 question=test_case.question,
-                chunks=chunks,
-                query_type=test_case.query_type,
+                sources_xml=build_sources_xml(sources),
             ):
                 full_answer += token
+            full_answer, _, _ = check_citations(full_answer, sources)
 
             result = await score_answer(test_case, full_answer, chunks)
             results.append(result)

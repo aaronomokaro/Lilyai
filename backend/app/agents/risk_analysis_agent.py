@@ -129,7 +129,7 @@ async def run_sub_agent(
 
     async def _call():
         response = await client.messages.create(
-            model="claude-haiku-4-5-20251001",
+            model=settings.MODEL_HELPER,
             max_tokens=2048,
             messages=[{"role": "user", "content": filled_prompt}],
         )
@@ -202,7 +202,7 @@ async def evaluate_findings(all_findings: List[dict], chunks: List[dict]) -> Lis
     )
 
     response = await client.messages.create(
-        model="claude-haiku-4-5-20251001",
+        model=settings.MODEL_HELPER,
         max_tokens=1024,
         messages=[
             {

@@ -104,6 +104,7 @@ async def get_conversation(
     return {
         "id": str(conversation.id),
         "title": conversation.title,
+        "sources": conversation.sources,
         "status": conversation.status,
         "created_at": _iso(conversation.created_at),
         "updated_at": _iso(conversation.updated_at),
@@ -191,6 +192,7 @@ async def get_conversation_messages(
     return {
         "conversation_id": str(conversation_id),
         "title": conversation.title,
+        "sources": conversation.sources,
         "messages": messages,
     }
 

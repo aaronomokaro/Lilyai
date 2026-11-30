@@ -6,9 +6,15 @@ import anthropic
 from app.core.config import get_settings
 from app.services.bm25_service import bm25_search
 from app.services.embedding_service import embed_single
-from app.services.qdrant_service import search_chunks
+from app.services.answer_sources import (
+    SOURCE_DOCUMENTS,
+    searches_documents,
+    searches_law,
+)
+from app.services.qdrant_service import search_chunks, search_law
 from app.services.query_classifier import QueryType
-from app.services.rrf_service import reciprocal_rank_fusion
+from app.services.referenced_answers import dedupe_documents, merge_law_parts
+from app.services.rrf_service import reciprocal_rank_fusion, rrf_merge
 
 settings = get_settings()
 
@@ -86,7 +92,7 @@ async def assess_complexity(question: str, query_type: QueryType) -> bool:
     client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
 
     response = await client.messages.create(
-        model="claude-haiku-4-5-20251001",
+        model=settings.MODEL_HELPER,
         max_tokens=50,
         messages=[
             {
@@ -118,7 +124,7 @@ async def evaluate_sufficiency(
     )
 
     response = await client.messages.create(
-        model="claude-haiku-4-5-20251001",
+        model=settings.MODEL_HELPER,
         max_tokens=150,
         messages=[
             {
@@ -149,7 +155,7 @@ async def optimize_query(original_question: str, missing_info: str) -> str:
     client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
 
     response = await client.messages.create(
-        model="claude-haiku-4-5-20251001",
+        model=settings.MODEL_HELPER,
         max_tokens=100,
         messages=[
             {
@@ -164,12 +170,56 @@ async def optimize_query(original_question: str, missing_info: str) -> str:
     return response.content[0].text.strip()
 
 
+async def search_sources(
+    query: str,
+    sources: str,
+    user_id: str,
+    organisation_id: str,
+    top_k: int,
+    document_ids: List[str] = None,
+) -> List[dict]:
+    """
+    One retrieval pass over the chosen sources. Each source is searched the
+    same way (semantic search, BM25 over those candidates, RRF of the two); for
+    "both", the two ranked lists are then combined with the same RRF merge.
+    Every result carries source="law" or source="documents".
+    """
+    query_vector = await embed_single(query)
+    ranked_lists = []
+
+    if searches_law(sources):
+        semantic = await search_law(query_vector=query_vector, top_k=top_k)
+        bm25 = bm25_search(query=query, chunks=semantic, top_k=top_k)
+        ranked_lists.append(reciprocal_rank_fusion(bm25, semantic, top_k=top_k))
+
+    if searches_documents(sources):
+        # Per-user search; row-level filtering in search_chunks is unchanged.
+        semantic = await search_chunks(
+            query_vector=query_vector,
+            user_id=user_id,
+            organisation_id=organisation_id,
+            top_k=top_k,
+            document_ids=document_ids,
+        )
+        for chunk in semantic:
+            chunk["source"] = SOURCE_DOCUMENTS
+        bm25 = bm25_search(query=query, chunks=semantic, top_k=top_k)
+        ranked_lists.append(reciprocal_rank_fusion(bm25, semantic, top_k=top_k))
+
+    if len(ranked_lists) == 1:
+        return ranked_lists[0]
+    # "both": room for top_k from each source before the final cut, so one
+    # source can't crowd the other out just by being first in the list.
+    return rrf_merge(ranked_lists, top_k=top_k * 2)
+
+
 async def iterative_retrieval(
     question: str,
     user_id: str,
     organisation_id: str,
     top_k: int,
     document_ids: List[str] = None,
+    sources: str = SOURCE_DOCUMENTS,
 ) -> Tuple[List[dict], List[dict]]:
     all_chunks = []
     trajectory_steps = []
@@ -182,30 +232,14 @@ async def iterative_retrieval(
             "query": current_query,
         }
 
-        # Embed current query
-        query_vector = await embed_single(current_query)
-
-        # Semantic search
-        semantic_results = await search_chunks(
-            query_vector=query_vector,
+        # Embed, search the chosen sources, BM25 and RRF
+        iteration_chunks = await search_sources(
+            query=current_query,
+            sources=sources,
             user_id=user_id,
             organisation_id=organisation_id,
             top_k=top_k,
             document_ids=document_ids,
-        )
-
-        # BM25 search on semantic candidates
-        bm25_results = bm25_search(
-            query=current_query,
-            chunks=semantic_results,
-            top_k=top_k,
-        )
-
-        # Merge with RRF
-        iteration_chunks = reciprocal_rank_fusion(
-            bm25_results=bm25_results,
-            semantic_results=semantic_results,
-            top_k=top_k,
         )
 
         step["chunks_retrieved"] = len(iteration_chunks)
@@ -242,37 +276,35 @@ async def retrieve(
     organisation_id: str,
     top_k: int,
     document_ids: List[str] = None,
+    sources: str = SOURCE_DOCUMENTS,
 ) -> Tuple[List[dict], List[dict], bool]:
+    """
+    sources: "law", "documents" or "both" (see answer_sources). Defaults to
+    "documents" so the document workflows (risk analysis, comparison, ...)
+    keep searching only the user's documents.
+    """
     is_complex = await assess_complexity(question, query_type)
 
     if not is_complex:
         # Simple path - single retrieval
-        query_vector = await embed_single(question)
-
-        semantic_results = await search_chunks(
-            query_vector=query_vector,
+        chunks = await search_sources(
+            query=question,
+            sources=sources,
             user_id=user_id,
             organisation_id=organisation_id,
             top_k=top_k,
             document_ids=document_ids,
         )
-
-        bm25_results = bm25_search(
-            query=question,
-            chunks=semantic_results,
-            top_k=top_k,
-        )
-
-        chunks = reciprocal_rank_fusion(
-            bm25_results=bm25_results,
-            semantic_results=semantic_results,
-            top_k=top_k,
-        )
-
+        chunks = dedupe_documents(merge_law_parts(chunks))
         trajectory = [
-            {"iteration": 1, "query": question, "chunks_retrieved": len(chunks)}
+            {
+                "iteration": 1,
+                "query": question,
+                "sources": sources,
+                "chunks_retrieved": len(chunks),
+            }
         ]
-        return chunks, trajectory, True
+        return chunks, trajectory, len(chunks) > 0
 
     # Complex path - iterative retrieval
     chunks, trajectory = await iterative_retrieval(
@@ -281,7 +313,11 @@ async def retrieve(
         organisation_id=organisation_id,
         top_k=top_k,
         document_ids=document_ids,
+        sources=sources,
     )
+    # Parts of one law paragraph found in different rounds become one result,
+    # and repeated passages of one document are kept once.
+    chunks = dedupe_documents(merge_law_parts(chunks))
 
     was_successful = len(chunks) > 0
     return chunks, trajectory, was_successful

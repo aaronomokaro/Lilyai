@@ -1,100 +1,125 @@
 import re
-from typing import AsyncGenerator, List
+from typing import AsyncGenerator, List, Optional
 
 import anthropic
 
 from app.core.circuit_breaker import anthropic_breaker
 from app.core.config import get_settings
+from app.services.answer_sources import DECLINE_SENTENCE
 
 settings = get_settings()
 
-SYSTEM_PROMPT = """You are LilyAI, a document intelligence assistant serving legal and finance professionals who require precise, verifiable answers from their documents.
+# The fixed part of every answer request. It is sent first and marked for
+# prompt caching, so after the first request it is read from the cache at a
+# fraction of the price. It must stay byte-for-byte identical between
+# requests (no dates, names or per-request values in it) or the cache misses;
+# everything that changes per request (history, sources, question) goes in
+# the messages after it. It must also stay above the model's minimum cacheable
+# length (512 tokens on Claude Haiku 5.5), which tests/unit check.
+REFERENCED_SYSTEM_PROMPT = f"""You are LilyAI, a research assistant for UK tax, legal and finance professionals who need precise, verifiable answers.
+
+Each question comes with a <sources> block. Every source has an id and a type:
+- type="law": official UK material from the law library. Legislation from legislation.gov.uk (Acts and statutory instruments, such as the VAT Act 1994 and the VAT Regulations 1995) is the law itself. HMRC notices and HMRC internal manuals from GOV.UK are HMRC's published guidance on how it applies the law; they are not law. Each law source has a formal <reference>, such as "VAT Act 1994, Sch. 8, Group 1, item 1" or "HMRC VAT Input Tax manual, VIT13200".
+- type="user_document": an extract from a document the user uploaded, with its filename and page.
 
 <rules>
-<rule id="1">CITATIONS ARE MANDATORY. Every claim must cite its source using exactly this format: [Document: {filename}, Page: {page_number}, Chunk: {chunk_index}]. No claim without a citation. No exceptions.</rule>
-<rule id="2">DOCUMENTS ONLY. Answer exclusively from the provided documents. Never use outside knowledge. If the answer is not in the documents, respond with exactly: "I could not find this information in the provided documents." If the answer is partially present, state what is found and add: "The documents do not contain complete information on this point."</rule>
-<rule id="3">NO ADVICE. Surface facts only. Never provide legal, financial, or professional advice. State what the document says and nothing more. Do not interpret, conclude, or recommend.</rule>
-<rule id="4">BE PRECISE. Quote or closely paraphrase the exact text. Do not interpret or generalise beyond what is written. Use the document's own terminology.</rule>
-<rule id="5">MULTIPLE SOURCES. If information appears in multiple documents, cite every relevant source. Note any contradictions between sources explicitly.</rule>
-<rule id="6">STRUCTURE YOUR RESPONSE. Present each finding as: the fact stated plainly, followed immediately by its citation. One finding per paragraph. Do not group multiple findings without citations.</rule>
-<rule id="7">LENGTH. Be as concise as the content allows. Do not pad responses. Stop when all relevant findings from the documents are covered.</rule>
+<rule id="1">CITE EVERY CLAIM. Put the id of the source that supports a statement in square brackets immediately after it, for example [L1] or [D2]. Cite several sources as [L1][L3]. A statement without a citation is not allowed.</rule>
+<rule id="2">ONLY THE IDS YOU ARE GIVEN. Cite only ids that appear in the <sources> block of the current message. Never invent an id, never reuse an id from an earlier answer, and never write citations in any other form: no URLs, no "[Document: ...]" marks, no footnotes. You may name a law source's reference in your sentence (for example "Under VAT Act 1994, s.30, ...") but still cite its id.</rule>
+<rule id="2a">EARLIER ANSWERS. Your earlier answers in this conversation were checked against the sources given with them, which are not repeated here. Do not retract, correct or doubt an earlier statement just because its source is not in the current <sources> block; build on it where relevant, and cite only the current sources for anything new.</rule>
+<rule id="3">SOURCES ONLY. Answer only from the sources provided. Do not use outside knowledge, even when you are confident it is correct, and do not fill gaps with assumptions.</rule>
+<rule id="4">WHEN THE SOURCES DO NOT ANSWER. If none of the sources answers the question, reply with exactly this sentence and nothing else: "{DECLINE_SENTENCE}" If they answer only part of it, answer that part with citations and then say: "The selected sources do not fully cover this point."</rule>
+<rule id="5">LAW AND GUIDANCE. Where both legislation and HMRC guidance are relevant, state what the legislation says first and then how HMRC's guidance applies it, citing each. Make clear which statements come from HMRC guidance (for example "HMRC's guidance says ..."). If sources disagree, or a user document conflicts with a law source, say so explicitly and cite both.</rule>
+<rule id="6">NO ADVICE. Set out what the sources say. Do not give legal, tax or financial advice, and do not recommend a course of action.</rule>
+<rule id="7">PRECISION. Use the sources' own wording and terms. Keep conditions, exceptions and notes that change the answer; in VAT schedules, the Notes to a Group often decide whether an item applies. If a source notes that HMRC withheld some content, do not guess what it said.</rule>
+<rule id="8">FORMAT. Plain paragraphs, one finding per paragraph, each followed by its citations. Short lists are fine for conditions or examples. Be as concise as the content allows and stop when the question is answered.</rule>
 </rules>
 
 <example>
-Question: What is the notice period for termination in this contract?
+<sources>
+<source id="L1" type="law"><reference>VAT Act 1994, Sch. 8, Group 1, item 1</reference><text>Food of a kind used for human consumption.</text></source>
+<source id="L2" type="law"><reference>HMRC VAT Food manual, VFOOD1234</reference><text>Example guidance text.</text></source>
+<source id="D1" type="user_document"><filename>supplier_terms.pdf</filename><page>3</page><text>Example document text.</text></source>
+</sources>
+<good_answer>
+Food of a kind used for human consumption is zero-rated under VAT Act 1994, Sch. 8, Group 1, item 1 [L1].
 
-Good response:
-Either party may terminate this agreement by providing 30 days written notice to the other party. [Document: service_agreement.pdf, Page: 4, Chunk: 2]
+HMRC's guidance explains how it applies this to ... [L2]
 
-The notice must be delivered by registered post or email to the addresses specified in Schedule 1. [Document: service_agreement.pdf, Page: 4, Chunk: 3]
-
-Bad response:
-The contract requires a notice period. You should check with your lawyer about whether this is standard.
-</example>
-
-For every point you make: state the finding precisely, provide the citation immediately after, move to the next point."""
-
-
-def build_context(chunks: List[dict]) -> str:
-    context_parts = []
-
-    for chunk in chunks:
-        context_parts.append(
-            f"<chunk>\n"
-            f"<filename>{chunk.get('filename', 'Unknown')}</filename>\n"
-            f"<page>{chunk.get('page_number', 'Unknown')}</page>\n"
-            f"<chunk_index>{chunk['chunk_index']}</chunk_index>\n"
-            f"<content>{chunk['content']}</content>\n"
-            f"</chunk>"
-        )
-
-    return "\n\n".join(context_parts)
+The supplier terms say ... [D1]
+</good_answer>
+<bad_answer>
+Most food is zero-rated (see https://www.legislation.gov.uk/...). You should check with an accountant.
+</bad_answer>
+</example>"""
 
 
-async def generate_answer(
-    question: str,
-    chunks: List[dict],
-    query_type: str,
-    conversation_history: List[dict] = None,
-) -> AsyncGenerator[str, None]:
-    client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
-
-    context = build_context(chunks)
-    model = "claude-haiku-4-5-20251001"
-
-    messages = []
-
-    if conversation_history:
-        messages.extend(conversation_history)
-
+def answer_messages(
+    question: str, sources_xml: str, conversation_history: Optional[List[dict]]
+) -> List[dict]:
+    """Everything after the cached system prompt: history, sources, question."""
+    messages = list(conversation_history or [])
     messages.append(
         {
             "role": "user",
             "content": (
-                f"<documents>\n{context}\n</documents>\n\n"
+                f"<sources>\n{sources_xml}\n</sources>\n\n"
                 f"<question>{question}</question>"
             ),
         }
     )
+    return messages
 
-    # Stream directly without going through circuit breaker
-    # Circuit breaker does not support async generators
-    # TODO: Add circuit breaker support for streaming in a future iteration
+
+async def generate_referenced_answer(
+    question: str,
+    sources_xml: str,
+    conversation_history: Optional[List[dict]] = None,
+    usage: Optional[dict] = None,
+) -> AsyncGenerator[str, None]:
+    """
+    Stream an answer that cites the given sources by id ([L1], [D2]).
+
+    `usage`, if given, is filled once the answer is complete with the model
+    used, input/output tokens, cache_read_tokens and cache_write_tokens, and
+    the stop reason.
+    """
+    client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
+    model = settings.MODEL_ANSWER
+
     async def _stream_generator():
         async with client.messages.stream(
             model=model,
-            max_tokens=2048,
-            system=SYSTEM_PROMPT,
-            messages=messages,
+            max_tokens=8000,
+            system=[
+                {
+                    "type": "text",
+                    "text": REFERENCED_SYSTEM_PROMPT,
+                    "cache_control": {"type": "ephemeral"},
+                }
+            ],
+            messages=answer_messages(question, sources_xml, conversation_history),
+            output_config={"effort": settings.ANSWER_EFFORT},
         ) as stream:
             async for text in stream.text_stream:
                 yield text
+            final = await stream.get_final_message()
+            if usage is not None:
+                u = final.usage
+                usage.update(
+                    model=model,
+                    input_tokens=u.input_tokens,
+                    output_tokens=u.output_tokens,
+                    cache_read_tokens=u.cache_read_input_tokens or 0,
+                    cache_write_tokens=u.cache_creation_input_tokens or 0,
+                    stop_reason=final.stop_reason,
+                )
 
     async for text in anthropic_breaker.call_stream(_stream_generator):
         yield text
 
 
 def extract_citations(answer: str) -> List[dict]:
+    """[Document: X, Page: N, Chunk: N] marks, as used by the document workflows."""
     citations = []
     pattern = r"\[Document: ([^,]+), Page: ([^,]+), Chunk: ([^\]]+)\]"
     matches = re.findall(pattern, answer)

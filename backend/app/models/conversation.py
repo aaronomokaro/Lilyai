@@ -33,6 +33,9 @@ class Conversation(Base):
         index=True,
     )
     title = Column(String(255), nullable=True)
+    # Sources the conversation answers from: "law", "documents" or "both".
+    # Saved so follow-up questions use the same sources. Null = not chosen yet.
+    sources = Column(String(20), nullable=True)
     status = Column(String(50), nullable=False, default="active")
     is_active = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime, nullable=False, server_default=func.now())
@@ -70,8 +73,16 @@ class Query(Base):
     document_ids = Column(ARRAY(UUID(as_uuid=True)), nullable=False, default=list)
     query_type = Column(String(50), nullable=True)
     model_used = Column(String(100), nullable=True)
+    sources = Column(String(20), nullable=True)
     tokens_input = Column(Integer, nullable=False, default=0)
     tokens_output = Column(Integer, nullable=False, default=0)
+    # Prompt caching: input tokens read from / written to the cache. These are
+    # in addition to tokens_input, which counts only uncached input tokens.
+    tokens_cache_read = Column(Integer, nullable=False, default=0)
+    tokens_cache_write = Column(Integer, nullable=False, default=0)
+    # Citations the model made to sources it was not given; removed from the
+    # answer, kept here for review.
+    invalid_citations = Column(JSONB, nullable=False, default=list)
     cost_usd = Column(Numeric(10, 6), nullable=False, default=0)
     duration_ms = Column(Integer, nullable=True)
     status = Column(String(50), nullable=False, default="processing")

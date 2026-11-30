@@ -118,7 +118,7 @@ async def detect_output_type_with_fallback(request: str) -> str:
 
     client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
     response = await client.messages.create(
-        model="claude-haiku-4-5-20251001",
+        model=settings.MODEL_HELPER,
         max_tokens=50,
         messages=[
             {
@@ -161,7 +161,7 @@ async def format_output(
 
     async def _call():
         response = await client.messages.create(
-            model="claude-haiku-4-5-20251001",
+            model=settings.MODEL_HELPER,
             max_tokens=4096,
             messages=[{"role": "user", "content": filled_prompt}],
         )

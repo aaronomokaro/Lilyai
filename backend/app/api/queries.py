@@ -1,6 +1,6 @@
 import datetime
 import uuid
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -15,6 +15,8 @@ from app.core.prompt_guard import validate_question
 from app.models.conversation import Conversation
 from app.models.organisation import User
 from app.models.subscription import Subscription
+from app.services.answer_sources import resolve_sources
+from app.services.query_service import user_has_documents
 
 router = APIRouter(prefix="/queries", tags=["queries"])
 
@@ -26,6 +28,10 @@ class QueryRequest(BaseModel):
     conversation_id: Optional[uuid.UUID] = None
     document_ids: Optional[List[str]] = None
     risk_types: Optional[List[str]] = None
+    # "law" (UK law library), "documents" (the user's uploads) or "both".
+    # Omitted: the conversation's saved choice, else "both" when the user has
+    # documents and "law" when they don't.
+    sources: Optional[Literal["law", "documents", "both"]] = None
 
 
 async def get_or_create_conversation(
@@ -134,6 +140,16 @@ async def ask_question(
 
     tier = await get_user_tier(current_user, db)
 
+    # Which sources to answer from. Never an error for a user with no
+    # documents: a choice that needs documents falls back to "law" with a note.
+    has_documents = user_has_documents(current_user.id, db)
+    choice = resolve_sources(request.sources, conversation.sources, has_documents)
+    # Remember the choice on the conversation so follow-ups use it.
+    remembered = request.sources or conversation.sources or choice.sources
+    if conversation.sources != remembered:
+        conversation.sources = remembered
+        db.commit()
+
     # Increment counters after limit check passes - count this query
     await increment_usage_counters(str(current_user.id))
 
@@ -147,6 +163,8 @@ async def ask_question(
         tier=tier,
         document_ids=request.document_ids or [],
         db=db,
+        sources=choice.sources,
+        has_documents=has_documents,
     )
 
     if result.get("requires_confirmation"):
@@ -162,6 +180,11 @@ async def ask_question(
         "status": "completed",
         "intent": result.get("intent"),
         "conversation_id": str(conversation.id),
+        # The sources actually used, and why they differ from the request if
+        # they do (e.g. no documents uploaded yet).
+        "sources": choice.sources,
+        "sources_note": choice.note,
+        "has_documents": has_documents,
     }
 
     workflow_result = result.get("result")

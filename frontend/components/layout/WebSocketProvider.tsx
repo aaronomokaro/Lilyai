@@ -23,7 +23,7 @@ export function WebSocketProvider({ userId, children }: WebSocketProviderProps) 
       } else if (event.event === 'query_token') {
         useStreamStore.getState().append(event.token, event.query_id)
       } else if (event.event === 'query_complete') {
-        useStreamStore.getState().complete(event.citations, event.query_id)
+        useStreamStore.getState().complete(event.citations, event.query_id, event.answer)
         useProgressStore.getState().clear()
       } else if (event.event === 'output_progress') {
         useProgressStore.getState().setProgress(event.step)

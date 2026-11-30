@@ -7,8 +7,20 @@ from app.core.config import get_settings
 from app.models.agent import AgentTrajectory
 from app.models.conversation import Conversation, ConversationTurn, Query
 from app.models.document import Document
-from app.services.claude_service import generate_answer
-from app.services.conversation_service import build_citations, save_exchange
+from app.services.answer_sources import (
+    SOURCE_DOCUMENTS,
+    decline_hint,
+    decline_message,
+    is_decline,
+)
+from app.services.claude_service import generate_referenced_answer
+from app.services.conversation_service import save_exchange
+from app.services.referenced_answers import (
+    assign_ids,
+    build_sources_xml,
+    check_citations,
+    strip_citation_marks,
+)
 from app.services.query_classifier import classify_query
 from app.services.websocket_service import manager
 
@@ -41,12 +53,11 @@ async def get_conversation_history(
 
     history = []
     for turn in turns:
-        history.append(
-            {
-                "role": turn.role,
-                "content": turn.content,
-            }
-        )
+        content = turn.content
+        if turn.role == "assistant":
+            # [L1]/[D2] ids belonged to that turn's sources, not this one's.
+            content = strip_citation_marks(content)
+        history.append({"role": turn.role, "content": content})
 
     return history
 
@@ -69,14 +80,30 @@ def get_chunk_metadata(chunk_ids: List[str], db: Session) -> dict:
     }
 
 
-def get_document_filenames(document_ids: List[str], db: Session) -> dict:
-    documents = (
-        db.query(Document)
-        .filter(Document.id.in_([uuid.UUID(did) for did in document_ids]))
-        .all()
-    )
+def get_document_filenames(
+    document_ids: List[str], db: Session, active_only: bool = False
+) -> dict:
+    """Filenames by document id; with active_only, deleted documents are left out."""
+    filters = [Document.id.in_([uuid.UUID(did) for did in document_ids])]
+    if active_only:
+        filters.append(Document.is_active == True)  # noqa: E712
+    documents = db.query(Document).filter(*filters).all()
 
     return {str(doc.id): doc.filename for doc in documents}
+
+
+def user_has_documents(user_id: uuid.UUID, db: Session) -> bool:
+    """True if the user has at least one processed document to search."""
+    return (
+        db.query(Document.id)
+        .filter(
+            Document.user_id == user_id,
+            Document.is_active == True,  # noqa: E712
+            Document.status == "ready",
+        )
+        .first()
+        is not None
+    )
 
 
 async def process_query(
@@ -88,15 +115,21 @@ async def process_query(
     db: Session,
     document_ids: List[str] = None,
     result: Optional[dict] = None,
+    sources: str = SOURCE_DOCUMENTS,
+    has_documents: bool = True,
 ) -> AsyncGenerator[str, None]:
     # `result`, if given, is filled with query_id, answer and citations once the
     # answer is complete, so the HTTP response can carry it as a fallback for
     # clients that missed the WebSocket stream.
+    # `sources` ("law", "documents" or "both") has already been resolved by the
+    # caller (answer_sources.resolve_sources), so it never asks for documents
+    # the user doesn't have.
     # Step 1 - classify query
     query_type, top_k = await classify_query(question)
 
-    # Steps 2-5 - retrieval agent handles complexity assessment,
-    # embedding, semantic search, BM25, RRF, and iterative retrieval
+    # Steps 2-5 - retrieval agent handles complexity assessment, embedding,
+    # semantic search, BM25, RRF and iterative retrieval over the chosen
+    # sources, and merges split parts of one law paragraph
     from app.agents.retrieval_agent import retrieve
 
     merged_chunks, trajectory, was_successful = await retrieve(
@@ -106,19 +139,41 @@ async def process_query(
         organisation_id=str(organisation_id) if organisation_id else None,
         top_k=top_k,
         document_ids=document_ids,
+        sources=sources,
     )
 
-    # Step 6 - enrich chunks with metadata
-    chunk_ids = [c["chunk_id"] for c in merged_chunks]
-    document_id_list = list(set([c["document_id"] for c in merged_chunks]))
+    # Step 6 - enrich document chunks with page and filename (law results
+    # carry their reference, url and title in their payload already).
+    # Deleting a document only marks it inactive and leaves its vectors in
+    # Qdrant, so drop results from documents that are no longer active.
+    doc_chunks = [c for c in merged_chunks if c.get("source") == SOURCE_DOCUMENTS]
+    doc_filenames = (
+        get_document_filenames(
+            list({c["document_id"] for c in doc_chunks}), db, active_only=True
+        )
+        if doc_chunks
+        else {}
+    )
+    merged_chunks = [
+        c
+        for c in merged_chunks
+        if c.get("source") != SOURCE_DOCUMENTS or c["document_id"] in doc_filenames
+    ]
+    doc_chunks = [c for c in doc_chunks if c["document_id"] in doc_filenames]
+    chunk_ids = [c["chunk_id"] for c in doc_chunks]
+    document_id_list = list({c["document_id"] for c in doc_chunks})
 
-    chunk_metadata = get_chunk_metadata(chunk_ids, db)
-    doc_filenames = get_document_filenames(document_id_list, db)
+    chunk_metadata = get_chunk_metadata(chunk_ids, db) if chunk_ids else {}
 
-    for chunk in merged_chunks:
+    for chunk in doc_chunks:
         meta = chunk_metadata.get(chunk["chunk_id"], {})
         chunk["page_number"] = meta.get("page_number")
+        chunk["chunk_index"] = meta.get("chunk_index", chunk.get("chunk_index"))
         chunk["filename"] = doc_filenames.get(chunk["document_id"], "Unknown")
+
+    # Every result gets the id the model cites it by: L1.. for law, D1.. for
+    # the user's documents
+    results = assign_ids(merged_chunks)
 
     # Step 7 - get conversation history
     history = await get_conversation_history(
@@ -135,8 +190,9 @@ async def process_query(
         organisation_id=organisation_id,
         question=question,
         query_type=query_type.value,
-        model_used="claude-haiku-4-5-20251001",
+        model_used=settings.MODEL_ANSWER,
         status="processing",
+        sources=sources,
         document_ids=[uuid.UUID(did) for did in document_id_list],
         chunks_used=[uuid.UUID(cid) for cid in chunk_ids],
     )
@@ -150,23 +206,14 @@ async def process_query(
         user_id=user_id,
         agent_name="retrieval_agent",
         steps=trajectory,
-        tools_used=["embed_single", "search_chunks", "bm25_search", "rrf_merge"],
+        tools_used=["embed_single", "search_sources", "bm25_search", "rrf_merge"],
         iterations=len(trajectory),
         was_successful=was_successful,
     )
     db.add(trajectory_record)
     db.commit()
 
-    # Step 9 - stream answer from Claude
-    full_answer = ""
-
-    async for token in generate_answer(
-        question=question,
-        chunks=merged_chunks,
-        query_type=query_type.value,
-        conversation_history=history,
-    ):
-        full_answer += token
+    async def send_token(token: str) -> None:
         await manager.send_to_user(
             user_id=str(user_id),
             message={
@@ -175,14 +222,48 @@ async def process_query(
                 "query_id": str(query_record.id),
             },
         )
-        yield token
 
-    # Step 10 - citations (enriched with document_id and source text, the same
-    # shape every path stores) and update the query record
-    citations = build_citations(full_answer, merged_chunks)
+    # Step 9 - stream the answer. With no sources found there is nothing to
+    # answer from, so decline honestly without calling the model.
+    full_answer = ""
+    usage: dict = {}
 
-    query_record.answer = full_answer
+    if not results:
+        full_answer = decline_message(sources, has_documents)
+        await send_token(full_answer)
+        yield full_answer
+    else:
+        async for token in generate_referenced_answer(
+            question=question,
+            sources_xml=build_sources_xml(results),
+            conversation_history=history,
+            usage=usage,
+        ):
+            full_answer += token
+            await send_token(token)
+            yield token
+
+        # The model declined: add which other source options to try.
+        if is_decline(full_answer):
+            hint = decline_hint(sources, has_documents)
+            if hint and hint not in full_answer:
+                extra = f" {hint}"
+                full_answer += extra
+                await send_token(extra)
+                yield extra
+
+    # Step 10 - check citations: keep only ids the model was given, build the
+    # displayed citations (law links via format_citation/citation_link), and
+    # record anything removed
+    answer, citations, invalid = check_citations(full_answer, results)
+
+    query_record.answer = answer
     query_record.citations = citations
+    query_record.invalid_citations = invalid
+    query_record.tokens_input = usage.get("input_tokens", 0)
+    query_record.tokens_output = usage.get("output_tokens", 0)
+    query_record.tokens_cache_read = usage.get("cache_read_tokens", 0)
+    query_record.tokens_cache_write = usage.get("cache_write_tokens", 0)
     query_record.status = "completed"
     db.commit()
 
@@ -191,7 +272,7 @@ async def process_query(
         db=db,
         conversation_id=conversation_id,
         question=question,
-        answer=full_answer,
+        answer=answer,
         intent="query",
         citations=citations,
         query_id=query_record.id,
@@ -200,16 +281,21 @@ async def process_query(
     if result is not None:
         result.update(
             query_id=str(query_record.id),
-            answer=full_answer,
+            answer=answer,
             citations=citations,
+            sources=sources,
+            invalid_citations=invalid,
+            usage=usage,
         )
 
-    # Step 12 - notify completion via WebSocket
+    # Step 12 - notify completion via WebSocket. The checked answer is sent
+    # too: it replaces the streamed text if any citation had to be removed.
     await manager.send_to_user(
         user_id=str(user_id),
         message={
             "event": "query_complete",
             "query_id": str(query_record.id),
+            "answer": answer,
             "citations": citations,
         },
     )

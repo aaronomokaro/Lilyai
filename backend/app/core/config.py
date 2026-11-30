@@ -26,6 +26,18 @@ class Settings(BaseSettings):
 
     # Anthropic
     ANTHROPIC_API_KEY: str
+    # Claude model per task, so models can be compared (e.g. on the benchmark)
+    # by changing an environment variable instead of the code.
+    #   MODEL_ANSWER     - writes the user-facing answer (query_service)
+    #   MODEL_CLASSIFIER - query-type classification and intent routing
+    #   MODEL_HELPER     - every other helper call: retrieval complexity and
+    #                      sufficiency checks, query rewriting, evaluation,
+    #                      risk analysis, outputs and document workflows
+    MODEL_ANSWER: str = "claude-haiku-5-5"
+    MODEL_CLASSIFIER: str = "claude-haiku-4-5-20251001"
+    MODEL_HELPER: str = "claude-haiku-4-5-20251001"
+    # Effort for the answer model (low | medium | high | xhigh | max).
+    ANSWER_EFFORT: str = "medium"
 
     # Voyage AI
     VOYAGE_API_KEY: str

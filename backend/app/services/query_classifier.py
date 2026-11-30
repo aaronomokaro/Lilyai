@@ -128,7 +128,7 @@ async def classify_query(question: str) -> Tuple[QueryType, int]:
     try:
         client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
         response = await client.messages.create(
-            model="claude-haiku-4-5-20251001",
+            model=settings.MODEL_CLASSIFIER,
             max_tokens=50,
             messages=[
                 {

@@ -21,7 +21,9 @@ interface StreamStore {
   // for it are ignored so they don't re-render a partial stream.
   settledQueryId: string | null
   append: (token: string, queryId: string) => void
-  complete: (citations: Citation[], queryId?: string) => void
+  // answer: the checked final answer (citations to unknown sources removed),
+  // which replaces the streamed text.
+  complete: (citations: Citation[], queryId?: string, answer?: string) => void
   outputReady: (output: ReadyOutput) => void
   settle: (queryId: string) => void
   clear: () => void
@@ -40,10 +42,10 @@ export const useStreamStore = create<StreamStore>((set) => ({
       ? s
       : { tokens: s.tokens + token, isStreaming: true, queryId }),
 
-  complete: (citations, queryId) =>
+  complete: (citations, queryId, answer) =>
     set((s) => queryId && s.settledQueryId === queryId
       ? s
-      : { isStreaming: false, citations }),
+      : { isStreaming: false, citations, tokens: answer ?? s.tokens }),
 
   settle: (queryId) =>
     set({ tokens: '', isStreaming: false, queryId: null, citations: [], settledQueryId: queryId }),

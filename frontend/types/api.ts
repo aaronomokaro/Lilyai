@@ -62,6 +62,7 @@ export interface ConversationTurn {
 export interface ConversationMessages {
   conversation_id: string
   title: string | null
+  sources?: SourceChoice | null // the conversation's saved source choice
   messages: ConversationTurn[]
 }
 
@@ -69,6 +70,7 @@ export interface QueryRequest {
   question: string
   conversation_id?: string
   document_ids?: string[]
+  sources?: SourceChoice
 }
 
 export interface QueryResult {
@@ -83,6 +85,11 @@ export interface QueryResult {
   query_id?: string
   answer?: string
   citations?: Citation[]
+  // The sources actually used, and a note if they differ from the request
+  // (e.g. no documents uploaded yet).
+  sources?: SourceChoice
+  sources_note?: string | null
+  has_documents?: boolean
 }
 
 // GET /outputs list item
@@ -118,13 +125,32 @@ export interface UsageStats {
   }
 }
 
+// Which sources a question is answered from
+export type SourceChoice = 'law' | 'documents' | 'both'
+
 export interface Citation {
-  // Absent when the backend couldn't match the mark to a retrieved chunk
+  // Referenced answers cite by id: "L1" (law library) or "D1" (user document).
+  // Older answers have no id and use [Document: ...] marks instead.
+  id?: string
+  source?: 'law' | 'documents'
+  // Document citations. document_id is absent when the backend couldn't match
+  // the mark to a retrieved chunk.
   document_id?: string | null
-  filename: string
-  page_number: number
-  chunk_index: number
+  filename?: string
+  page_number?: number
+  chunk_index?: number
   text?: string
+  // Set when the cited document has since been archived or deleted: show the
+  // label with this status and open nothing. A deleted one has no text.
+  document_status?: 'archived' | 'deleted'
+  // Law citations. url is null when the link isn't verified ok: show the
+  // reference without a link, never a broken one.
+  reference?: string
+  url?: string | null
+  publisher?: string
+  title?: string
+  heading?: string | null
+  link_status?: string | null
 }
 
 export interface IntegrationState {
@@ -140,7 +166,7 @@ export interface IntegrationStatus {
 export type WsEvent =
   | { event: 'orchestrator_progress'; step: string; intent?: string }
   | { event: 'query_token'; token: string; query_id: string }
-  | { event: 'query_complete'; query_id: string; citations: Citation[] }
+  | { event: 'query_complete'; query_id: string; citations: Citation[]; answer?: string }
   // Output Generation Agent path (summaries, briefings): no token stream;
   // output_ready is its completion event instead of query_complete.
   | { event: 'output_progress'; step: string; output_type?: string }

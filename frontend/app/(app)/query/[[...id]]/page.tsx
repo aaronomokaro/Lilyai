@@ -5,13 +5,21 @@ import { useRouter, useParams } from 'next/navigation'
 import { Icon } from '@/components/ui/Icon'
 import { Seal } from '@/components/ui/Seal'
 import { DocThumb } from '@/components/ui/DocThumb'
-import { CitationMark, CitedText } from '@/components/ui/CitationMark'
+import { CitationMark, CitedText, DocumentSourceRow, LawReference } from '@/components/ui/CitationMark'
 import { useStreamStore, type ReadyOutput } from '@/stores/streamStore'
 import { useProgressStore } from '@/stores/progressStore'
 import { documents as docsApi, queries as queriesApi, outputs as outputsApi, conversations as conversationsApi } from '@/lib/api'
 import { useConversationStore } from '@/stores/conversationStore'
 import { formatDateTime } from '@/lib/datetime'
-import type { Document, Citation, ConversationTurn } from '@/types/api'
+import type { Document, Citation, ConversationTurn, SourceChoice } from '@/types/api'
+
+// The source selector above the question box
+const SOURCE_OPTIONS: { value: SourceChoice; label: string }[] = [
+  { value: 'law',       label: 'UK tax law' },
+  { value: 'documents', label: 'My documents' },
+  { value: 'both',      label: 'Both' },
+]
+const NO_DOCUMENTS_HINT = 'Upload documents to search them too'
 
 const STEP_LABELS: Record<string, string> = {
   classified:            'Intent classified',
@@ -30,6 +38,9 @@ interface Message {
   text?: string
   citations?: Citation[]
   confirm?: boolean
+  // Shown under the answer when the sources used differ from those chosen
+  // (e.g. "Both" with no documents uploaded yet)
+  note?: string
   // Set when the answer is a generated output (summary, briefing): its text is
   // the message text, and a copy is saved in Outputs under this id.
   output?: Omit<ReadyOutput, 'content' | 'citations'>
@@ -96,6 +107,11 @@ export default function QueryPage() {
   const [conversationId, setConversationId] = useState<string | undefined>()
   const [loadingHistory, setLoadingHistory] = useState(false)
   const [historyError, setHistoryError] = useState<string | null>(null)
+  // The user's source choice; null = not chosen, so the default applies
+  // ("Both" with documents, "UK tax law" without). Restored from the
+  // conversation when one is reopened, so follow-ups keep it.
+  const [sources, setSources] = useState<SourceChoice | null>(null)
+  const [docsLoaded, setDocsLoaded] = useState(false)
   // The conversation whose messages are on screen (undefined = new). Lets the
   // route effect tell "URL caught up with the conversation we just started"
   // apart from "user opened a different conversation".
@@ -116,7 +132,7 @@ export default function QueryPage() {
       const ready = all.filter(d => d.status === 'ready')
       setAvailableDocs(ready)
       setActiveDocs(new Set(ready.map(d => d.id)))
-    }).catch(() => {})
+    }).catch(() => {}).finally(() => setDocsLoaded(true))
   }, [])
 
   // Load the conversation in the URL, or reset for a new one ("New query").
@@ -132,12 +148,17 @@ export default function QueryPage() {
     setHistoryError(null)
     setConversationId(routeId)
     setMessages([])
+    setSources(null)
 
     if (!routeId) { setLoadingHistory(false); return }
 
     setLoadingHistory(true)
     conversationsApi.messages(routeId)
-      .then(r => { if (epoch === epochRef.current) setMessages(r.messages.map(turnMessage)) })
+      .then(r => {
+        if (epoch !== epochRef.current) return
+        setMessages(r.messages.map(turnMessage))
+        setSources(r.sources ?? null)
+      })
       .catch(e => {
         if (epoch !== epochRef.current) return
         setHistoryError(/^API 404/.test(errMsg(e)) ? 'This conversation could not be found.' : 'Could not load this conversation. Please try again.')
@@ -204,6 +225,7 @@ export default function QueryPage() {
         question: text,
         conversation_id: conversationId,
         document_ids: Array.from(activeDocs),
+        sources: selectedSources,
       })
       // The user opened another conversation while this was running.
       if (epoch !== epochRef.current) return
@@ -217,6 +239,16 @@ export default function QueryPage() {
       }
       // New title / last-activity order for the sidebar's Recent list.
       conversationsChanged()
+
+      // The backend may answer from different sources than chosen (no
+      // documents yet): show its note under the answer once it is in.
+      const note = result.sources_note ?? undefined
+      if (note) {
+        setMessages(prev => {
+          const last = prev[prev.length - 1]
+          return last?.role === 'ai' && last.text ? [...prev.slice(0, -1), { ...last, note }] : prev
+        })
+      }
 
       if (result.requires_confirmation) {
         setMessages(prev => [
@@ -255,7 +287,7 @@ export default function QueryPage() {
       // backend responds only after the answer is complete, so if the stream
       // hasn't already filled the placeholder, show the answer from the response.
       if (result.answer !== undefined) {
-        const answer: Message = { role: 'ai', text: result.answer, citations: result.citations ?? [] }
+        const answer: Message = { role: 'ai', text: result.answer, citations: result.citations ?? [], note }
         setMessages(prev => {
           const last = prev[prev.length - 1]
           return last?.role === 'ai' && !last.text ? [...prev.slice(0, -1), answer] : prev
@@ -300,6 +332,9 @@ export default function QueryPage() {
 
   const activeCount = activeDocs.size
   const readyDocs = availableDocs.filter(d => d.status === 'ready')
+  // Without documents only "UK tax law" is available, whatever was saved.
+  const hasDocs = readyDocs.length > 0
+  const selectedSources: SourceChoice = !hasDocs ? 'law' : (sources ?? 'both')
 
   return (
     <div className="query-wrap">
@@ -357,7 +392,9 @@ export default function QueryPage() {
               <div style={{ textAlign: 'center', paddingTop: 72, color: 'var(--ink-faint)' }}>
                 <div style={{ display: 'inline-flex' }}><Seal size={44} /></div>
                 <p style={{ fontSize: 17, marginTop: 20, fontWeight: 600, color: 'var(--ink)' }}>
-                  Ask a question about your documents
+                  {selectedSources === 'law' ? 'Ask a question about UK tax law'
+                    : selectedSources === 'documents' ? 'Ask a question about your documents'
+                    : 'Ask about UK tax law and your documents'}
                 </p>
                 <p style={{ fontSize: 13.5, marginTop: 6 }}>
                   Every answer cites the passages it draws from.
@@ -411,15 +448,21 @@ export default function QueryPage() {
                       {m.text && m.citations && m.citations.length > 0 && (
                         <div className="sources">
                           <div className="s-title">Sources</div>
-                          {m.citations.map((c, ci) => (
-                            <div key={ci} className="src-row" onClick={() => c.document_id && router.push(`/documents/${c.document_id}`)}>
+                          {m.citations.map((c, ci) => c.source === 'law' ? (
+                            // Law: the formal reference, linking to the official
+                            // page in a new tab (no link if it isn't verified ok)
+                            <div key={ci} className="src-row law">
                               <span className="src-num">[{ci + 1}]</span>
-                              <span className="src-title">{c.filename}</span>
-                              <span className="src-loc">p.{c.page_number} §{c.chunk_index}</span>
+                              <span className="src-title"><LawReference c={c} /></span>
+                              <span className="src-loc">{c.publisher}</span>
                             </div>
+                          ) : (
+                            <DocumentSourceRow key={ci} c={c} n={ci + 1} onOpen={id => router.push(`/documents/${id}`)} />
                           ))}
                         </div>
                       )}
+
+                      {m.note && <div className="answer-note">{m.note}</div>}
 
                       {m.output && (
                         <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: 'var(--ink-faint)' }}>
@@ -452,11 +495,36 @@ export default function QueryPage() {
 
         <div className="composer-wrap">
           <div className="composer">
+            <div className="source-picker">
+              <span className="sp-label">Answer from</span>
+              <div className="seg sources-seg" role="radiogroup" aria-label="Answer from">
+                {SOURCE_OPTIONS.map(o => {
+                  const unavailable = o.value !== 'law' && !hasDocs
+                  return (
+                    <button
+                      key={o.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={selectedSources === o.value}
+                      className={selectedSources === o.value ? 'on' : ''}
+                      disabled={unavailable || composerLocked}
+                      title={unavailable ? NO_DOCUMENTS_HINT : undefined}
+                      onClick={() => setSources(o.value)}
+                    >
+                      {o.label}
+                    </button>
+                  )
+                })}
+              </div>
+              {docsLoaded && !hasDocs && <span className="sp-hint">{NO_DOCUMENTS_HINT}</span>}
+            </div>
             <div className="composer-box">
               <textarea
                 ref={taRef}
                 rows={1}
-                placeholder="Ask a question about your documents…"
+                placeholder={selectedSources === 'law' ? 'Ask a question about UK tax law…'
+                  : selectedSources === 'documents' ? 'Ask a question about your documents…'
+                  : 'Ask about UK tax law or your documents…'}
                 value={draft}
                 onInput={onInput}
                 onKeyDown={onKey}

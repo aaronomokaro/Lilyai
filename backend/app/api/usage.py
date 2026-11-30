@@ -9,6 +9,7 @@ from app.core.database import get_db
 from app.core.dependencies import get_current_user, get_rls_db
 from app.models.analytics import UserDailyStats
 from app.models.audit import Notification
+from app.models.conversation import Query
 from app.models.document import Document
 from app.models.organisation import User
 from app.models.subscription import Subscription
@@ -82,6 +83,38 @@ async def get_usage(
         "queries_limit_monthly": limits["queries_per_month"],
         "storage_used_mb": round(storage_bytes / (1024 * 1024), 2),
         "storage_limit_mb": limits["storage_limit_mb"],
+        "tokens_month": _token_totals(db, current_user),
+    }
+
+
+def cache_hit_rate(input_tokens: int, cache_read: int, cache_write: int) -> float:
+    """Share of all input tokens that were read from the prompt cache."""
+    total = input_tokens + cache_read + cache_write
+    return round(cache_read / total, 3) if total else 0.0
+
+
+def _token_totals(db: Session, current_user: User) -> dict:
+    """Answer-model tokens this month, including prompt-cache reads and writes."""
+    today = datetime.date.today()
+    month_start = datetime.datetime(today.year, today.month, 1)
+    input_tokens, output_tokens, cache_read, cache_write = (
+        db.query(
+            func.coalesce(func.sum(Query.tokens_input), 0),
+            func.coalesce(func.sum(Query.tokens_output), 0),
+            func.coalesce(func.sum(Query.tokens_cache_read), 0),
+            func.coalesce(func.sum(Query.tokens_cache_write), 0),
+        )
+        .filter(Query.user_id == current_user.id, Query.created_at >= month_start)
+        .one()
+    )
+    input_tokens, output_tokens = int(input_tokens), int(output_tokens)
+    cache_read, cache_write = int(cache_read), int(cache_write)
+    return {
+        "input": input_tokens,
+        "output": output_tokens,
+        "cache_read": cache_read,
+        "cache_write": cache_write,
+        "cache_hit_rate": cache_hit_rate(input_tokens, cache_read, cache_write),
     }
 
 
