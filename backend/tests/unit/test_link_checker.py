@@ -264,3 +264,19 @@ async def test_redirect_to_unrelated_page_with_anchor_is_still_redirected():
 
     res, _ = await run(handler, [f"{BASE}/section/7/1"])
     assert res[f"{BASE}/section/7/1"].status == LINK_REDIRECTED
+
+
+@pytest.mark.asyncio
+async def test_stalled_request_hits_deadline_and_is_reported_not_hung():
+    import asyncio
+
+    async def handler(req):
+        await asyncio.sleep(10)  # e.g. a stuck DNS lookup
+        return httpx.Response(200)
+
+    res, checker = await run(
+        handler, [f"{BASE}/section/1"], max_attempts=2, request_deadline=0.05
+    )
+    r = res[f"{BASE}/section/1"]
+    assert r.status == LINK_BROKEN and "network error" in r.detail
+    assert checker.requests_made == 2

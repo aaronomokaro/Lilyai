@@ -1,0 +1,132 @@
+{
+ "root": {
+  "base_path": "/hmrc-internal-manuals/vat-business-non-business",
+  "title": "VAT Business/Non-Business Manual",
+  "schema_name": "hmrc_manual",
+  "document_type": "hmrc_manual",
+  "public_updated_at": "2024-10-16T07:52:29+01:00",
+  "details": {
+   "child_section_groups": [
+    {
+     "child_sections": [
+      {
+       "base_path": "/hmrc-internal-manuals/vat-business-non-business/vbnb05000",
+       "description": "",
+       "section_id": "VBNB05000",
+       "title": "Data Protection"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-business-non-business/vbnb10000",
+       "description": "",
+       "section_id": "VBNB10000",
+       "title": "VAT Business and Non-business: Introduction"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-business-non-business/vbnb20000",
+       "description": "",
+       "section_id": "VBNB20000",
+       "title": "Meaning: contents"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-business-non-business/vbnb30000",
+       "description": "",
+       "section_id": "VBNB30000",
+       "title": "Principles: contents"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-business-non-business/vbnb40000",
+       "description": "",
+       "section_id": "VBNB40000",
+       "title": "Specific issues"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-business-non-business/vbnb50000",
+       "description": "",
+       "section_id": "VBNB50000",
+       "title": "VAT registration scheme for racehorse owners"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-business-non-business/vbnb60000",
+       "description": "",
+       "section_id": "VBNB60000",
+       "title": "Clubs and associations"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-business-non-business/vbnb70000",
+       "description": "",
+       "section_id": "VBNB70000",
+       "title": "Legal history"
+      }
+     ],
+     "title": ""
+    },
+    {
+     "child_sections": [],
+     "title": "Updates"
+    }
+   ]
+  }
+ },
+ "pages": [
+  {
+   "base_path": "/hmrc-internal-manuals/vat-business-non-business/vbnb10000",
+   "title": "VAT Business and Non-Business: Introduction: contents",
+   "schema_name": "hmrc_manual_section",
+   "document_type": "hmrc_manual_section",
+   "public_updated_at": "2022-08-10T14:45:40+01:00",
+   "details": {
+    "section_id": "VBNB10000",
+    "body": "\n",
+    "child_section_groups": [
+     {
+      "child_sections": [
+       {
+        "base_path": "/hmrc-internal-manuals/vat-business-non-business/vbnb11000",
+        "description": "",
+        "section_id": "VBNB11000",
+        "title": "Introduction"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-business-non-business/vbnb14000",
+        "description": "",
+        "section_id": "VBNB14000",
+        "title": "UK Law"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-business-non-business/vbnb15000",
+        "description": "",
+        "section_id": "VBNB15000",
+        "title": "UK Law Definition of Business"
+       }
+      ]
+     }
+    ],
+    "breadcrumbs": [],
+    "manual": {
+     "base_path": "/hmrc-internal-manuals/vat-business-non-business"
+    }
+   }
+  },
+  {
+   "base_path": "/hmrc-internal-manuals/vat-business-non-business/vbnb57200",
+   "title": "VAT registration scheme for racehorse owners: assurance of racehorse trainers",
+   "schema_name": "hmrc_manual_section",
+   "document_type": "hmrc_manual_section",
+   "public_updated_at": "2016-04-01T12:41:36+01:00",
+   "details": {
+    "section_id": "VBNB57200",
+    "body": "<p>(This content has been withheld because of exemptions in the Freedom of Information Act 2000)</p>\n",
+    "child_section_groups": [],
+    "breadcrumbs": [
+     {
+      "base_path": "/hmrc-internal-manuals/vat-business-non-business/vbnb50000",
+      "section_id": "VBNB50000"
+     }
+    ],
+    "manual": {
+     "base_path": "/hmrc-internal-manuals/vat-business-non-business"
+    }
+   }
+  }
+ ]
+}

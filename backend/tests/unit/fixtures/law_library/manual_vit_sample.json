@@ -1,0 +1,326 @@
+{
+ "root": {
+  "base_path": "/hmrc-internal-manuals/vat-input-tax",
+  "title": "VAT Input Tax",
+  "schema_name": "hmrc_manual",
+  "document_type": "hmrc_manual",
+  "public_updated_at": "2026-06-04T11:50:51+01:00",
+  "details": {
+   "child_section_groups": [
+    {
+     "child_sections": [
+      {
+       "base_path": "/hmrc-internal-manuals/vat-input-tax/vit05000",
+       "description": "",
+       "section_id": "VIT05000",
+       "title": "Data Protection"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-input-tax/vit10000",
+       "description": "",
+       "section_id": "VIT10000",
+       "title": "VAT Input Tax basics: contents"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-input-tax/vit20000",
+       "description": "",
+       "section_id": "VIT20000",
+       "title": "Is it Input tax?: contents"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-input-tax/vit30000",
+       "description": "",
+       "section_id": "VIT30000",
+       "title": "How to treat input tax: contents"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-input-tax/vit40000",
+       "description": "",
+       "section_id": "VIT40000",
+       "title": "Specific issues: contents"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-input-tax/vit50000",
+       "description": "",
+       "section_id": "VIT50000",
+       "title": "Motoring expenses: contents"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-input-tax/vit60000",
+       "description": "",
+       "section_id": "VIT60000",
+       "title": "Legal history:contents"
+      }
+     ],
+     "title": ""
+    },
+    {
+     "child_sections": [],
+     "title": "Updates"
+    }
+   ]
+  }
+ },
+ "pages": [
+  {
+   "base_path": "/hmrc-internal-manuals/vat-input-tax/vit05000",
+   "title": "Data Protection",
+   "schema_name": "hmrc_manual_section",
+   "document_type": "hmrc_manual_section",
+   "public_updated_at": "2021-06-16T15:32:32+01:00",
+   "details": {
+    "section_id": "VIT05000",
+    "body": "<p>HMRC will:</p>\n\n<ul>\n  <li>process personal data under article 6(e) of the General Data Protection Regulation (GDPR) <a href=\"https://www.gov.uk/government/publications/data-protection-act-dpa-information-hm-revenue-and-customs-hold-about-you/data-protection-act-dpa-information-hm-revenue-and-customs-hold-about-you\">HMRC Privacy Notice</a></li>\n  <li>process special category data under article 9 of the GDPR and schedule 1 of the Data Protection Act (DPA) 2018 <a href=\"https://www.gov.uk/government/publications/hmrc-appropriate-policy-document/hmrc-appropriate-policy-document\">HMRC appropriate Policy document</a></li>\n  <li>retain personal data in line with the <a href=\"https://www.gov.uk/government/publications/hmrc-records-management-and-retention-and-disposal-policy/records-management-and-retention-and-disposal-policy\">HMRC Records Management and Retention and Disposal Policy</a>.</li>\n</ul>\n\n<p>Any sharing of personal data outside of HMRC will follow the:</p>\n\n<ul>\n  <li><a href=\"https://www.gov.uk/government/publications/data-protection-act-dpa-information-hm-revenue-and-customs-hold-about-you/data-protection-act-dpa-information-hm-revenue-and-customs-hold-about-you\">data sharing guidance</a> within the HMRC Privacy Notice</li>\n  <li><a href=\"https://ico.org.uk/for-organisations/accountability-framework/contracts-and-data-sharing/\">contracts and data sharing guidance</a> published on the ICO website</li>\n  <li><a href=\"https://www.gov.uk/hmrc-internal-manuals/information-disclosure-guide\">HMRC Information Disclosure Guide</a> available on GOV.UK.</li>\n</ul>\n",
+    "child_section_groups": [],
+    "breadcrumbs": [],
+    "manual": {
+     "base_path": "/hmrc-internal-manuals/vat-input-tax"
+    }
+   }
+  },
+  {
+   "base_path": "/hmrc-internal-manuals/vat-input-tax/vit10000",
+   "title": "VAT Input Tax basics: contents",
+   "schema_name": "hmrc_manual_section",
+   "document_type": "hmrc_manual_section",
+   "public_updated_at": "2026-03-17T00:00:00+00:00",
+   "details": {
+    "section_id": "VIT10000",
+    "body": "\n",
+    "child_section_groups": [
+     {
+      "child_sections": [
+       {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit10100",
+        "description": "",
+        "section_id": "VIT10100",
+        "title": "Introduction"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit10200",
+        "description": "",
+        "section_id": "VIT10200",
+        "title": "Is the expenditure for a business purpose?"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit10400",
+        "description": "",
+        "section_id": "VIT10400",
+        "title": "Impact of the decision in Flockton"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit10600",
+        "description": "",
+        "section_id": "VIT10600",
+        "title": "How to determine business use"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit10800",
+        "description": "",
+        "section_id": "VIT10800",
+        "title": "Tax incurred by temporary voluntary registrations"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit11000",
+        "description": "",
+        "section_id": "VIT11000",
+        "title": "EU law"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit11500",
+        "description": "",
+        "section_id": "VIT11500",
+        "title": "UK law"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit12100",
+        "description": "",
+        "section_id": "VIT12100",
+        "title": "The basic right to deduct principles"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit12200",
+        "description": "",
+        "section_id": "VIT12200",
+        "title": "Unusual circumstances"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit12400",
+        "description": "",
+        "section_id": "VIT12400",
+        "title": "Questions for HMRC to ask"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit12500",
+        "description": "",
+        "section_id": "VIT12500",
+        "title": "The significance of the definitions of input tax"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit13100",
+        "description": "",
+        "section_id": "VIT13100",
+        "title": "The Input Tax Order"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit13200",
+        "description": "",
+        "section_id": "VIT13200",
+        "title": "Reasons for input tax restrictions"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit13300",
+        "description": "",
+        "section_id": "VIT13300",
+        "title": "Recipient of supply"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit13400",
+        "description": "",
+        "section_id": "VIT13400",
+        "title": "When input tax can be claimed by the business on supplies to employees"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit13420",
+        "description": "",
+        "section_id": "VIT13420",
+        "title": "Self employed labourers and contractors"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit13440",
+        "description": "",
+        "section_id": "VIT13440",
+        "title": "Leases to named individuals"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit13450",
+        "description": "",
+        "section_id": "VIT13450",
+        "title": "Claims when the business is not registered"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit13500",
+        "description": "",
+        "section_id": "VIT13500",
+        "title": "Insurance claims"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit13600",
+        "description": "",
+        "section_id": "VIT13600",
+        "title": "Legal expenses"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit13700",
+        "description": "",
+        "section_id": "VIT13700",
+        "title": "Accountancy fees"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit13800",
+        "description": "",
+        "section_id": "VIT13800",
+        "title": "Input tax on barristers' common expenses"
+       },
+       {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit13850",
+        "description": "",
+        "section_id": "VIT13850",
+        "title": "Special accounting methods for barristers in chambers"
+       }
+      ],
+      "title": ""
+     }
+    ],
+    "breadcrumbs": [],
+    "manual": {
+     "base_path": "/hmrc-internal-manuals/vat-input-tax"
+    }
+   }
+  },
+  {
+   "base_path": "/hmrc-internal-manuals/vat-input-tax/vit10800",
+   "title": "VAT Input Tax basics: tax incurred by temporary voluntary registrations",
+   "schema_name": "hmrc_manual_section",
+   "document_type": "hmrc_manual_section",
+   "public_updated_at": "2016-04-06T16:44:02+01:00",
+   "details": {
+    "section_id": "VIT10800",
+    "body": "<p>(This content has been withheld because of exemptions in the Freedom of Information Act 2000)</p>\n\n<ul>\n  <li>(This content has been withheld because of exemptions in the Freedom of Information Act 2000)</li>\n  <li>(This content has been withheld because of exemptions in the Freedom of Information Act 2000)</li>\n</ul>\n\n<p>(This content has been withheld because of exemptions in the Freedom of Information Act 2000)</p>\n\n<p>(This content has been withheld because of exemptions in the Freedom of Information Act 2000)</p>\n\n<ul>\n  <li>(This content has been withheld because of exemptions in the Freedom of Information Act 2000)</li>\n  <li>(This content has been withheld because of exemptions in the Freedom of Information Act 2000)</li>\n</ul>\n\n<p>(This content has been withheld because of exemptions in the Freedom of Information Act 2000)</p>\n\n<blockquote>\n  <p>(This content has been withheld because of exemptions in the Freedom of Information Act 2000)</p>\n</blockquote>\n\n<blockquote>\n  <p>(This content has been withheld because of exemptions in the Freedom of Information Act 2000)</p>\n</blockquote>\n\n<p>(This content has been withheld because of exemptions in the Freedom of Information Act 2000)</p>\n\n<blockquote>\n  <p>(This content has been withheld because of exemptions in the Freedom of Information Act 2000)</p>\n</blockquote>\n\n<p>(This content has been withheld because of exemptions in the Freedom of Information Act 2000)</p>\n",
+    "child_section_groups": [],
+    "breadcrumbs": [
+     {
+      "base_path": "/hmrc-internal-manuals/vat-input-tax/vit10000",
+      "section_id": "VIT10000"
+     }
+    ],
+    "manual": {
+     "base_path": "/hmrc-internal-manuals/vat-input-tax"
+    }
+   }
+  },
+  {
+   "base_path": "/hmrc-internal-manuals/vat-input-tax/vit11000",
+   "title": "VAT Input Tax basics: EU law",
+   "schema_name": "hmrc_manual_section",
+   "document_type": "hmrc_manual_section",
+   "public_updated_at": "2022-02-07T11:31:26+00:00",
+   "details": {
+    "section_id": "VIT11000",
+    "body": "<p>Page archived. Archived due to reference to EU Law. No longer applicable.</p>\n\n<blockquote>\n\n</blockquote>\n",
+    "child_section_groups": [],
+    "breadcrumbs": [
+     {
+      "base_path": "/hmrc-internal-manuals/vat-input-tax/vit10000",
+      "section_id": "VIT10000"
+     }
+    ],
+    "manual": {
+     "base_path": "/hmrc-internal-manuals/vat-input-tax"
+    }
+   }
+  },
+  {
+   "base_path": "/hmrc-internal-manuals/vat-input-tax/vit13200",
+   "title": "VAT Input Tax basics: reasons for input tax restrictions",
+   "schema_name": "hmrc_manual_section",
+   "document_type": "hmrc_manual_section",
+   "public_updated_at": "2022-06-30T12:39:40+01:00",
+   "details": {
+    "section_id": "VIT13200",
+    "body": "<p>The input tax restrictions are in place to simplify the VAT system and prevent possible abuse.</p>\n\n<p>Where goods are sold under a second hand scheme the restriction makes sure input tax is not claimed where any tax incurred is based on the supplier’s profit margin. In fact the amount of tax incurred will not normally be known.</p>\n\n<p>Where goods and services are used for business entertainment the restriction is provided for under:</p>\n\n<ul>\n  <li>Section 84(4)(c) of the Value Added Tax Act 1994; and</li>\n  <li>\n    <p>The Value Added Tax (Input Tax) Order Statutory Instrument 1992/3222 - (article 5).The restriction on non-standard fixtures installed in buildings sold at zero rate, or subject to a long lease, is to prevent distortion of competition. Anyone installing any of the restricted items into their existing home would have to suffer the VAT on the cost of the goods. Restricting the right of builders to claim input tax prevents these goods being included as part of a zero rated supply of a new home.</p>\n\n    <p>Similarly anyone selling a used home by way of business would be making an exempt supply. As a result they would only have limited input tax recovery on work carried out or goods installed in used homes.</p>\n\n    <p>The UK applies a restriction on input tax recovery on cars bought for most classes of business use. This is instead of taxing the private use of business cars. Without the blocking order a business would have to calculate output tax due on private use by keeping detailed records of business and non-business mileage.</p>\n  </li>\n</ul>\n\n<table>\n  <thead>\n    <tr>\n      <th>Further guidance on</th>\n      <th>Can be found in</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <td>Goods covered by the second hand scheme</td>\n      <td><a href=\"http://customs.hmrc.gov.uk/channelsPortalWebApp/channelsPortalWebApp.portal?_nfpb=true&amp;_pageLabel=pageLibrary_PublicNoticesAndInfoSheets&amp;propertyType=document&amp;columns=1&amp;id=HMCE_CL_000145\">Notice 718</a> The VAT margin scheme and global accounting</td>\n    </tr>\n    <tr>\n      <td>Business entertainment</td>\n      <td><a href=\"https://www.gov.uk/hmrc-internal-manuals/vat-input-tax/vit43200\">VIT43200</a> and <a href=\"http://customs.hmrc.gov.uk/channelsPortalWebApp/channelsPortalWebApp.portal?_nfpb=true&amp;_pageLabel=pageLibrary_PublicNoticesAndInfoSheets&amp;propertyType=document&amp;columns=1&amp;id=HMCE_CL_000092\">Notice 700/65</a> Business Entertainment</td>\n    </tr>\n    <tr>\n      <td>Goods installed in new dwellings</td>\n      <td><a href=\"http://customs.hmrc.gov.uk/channelsPortalWebApp/channelsPortalWebApp.portal?_nfpb=true&amp;_pageLabel=pageLibrary_PublicNoticesAndInfoSheets&amp;propertyType=document&amp;columns=1&amp;id=HMCE_CL_000513\">Notice 708</a> Buildings and construction</td>\n    </tr>\n    <tr>\n      <td>Cars</td>\n      <td><a href=\"https://www.gov.uk/hmrc-internal-manuals/vat-input-tax/vit50000\">VIT50000</a> and <a href=\"http://customs.hmrc.gov.uk/channelsPortalWebApp/channelsPortalWebApp.portal?_nfpb=true&amp;_pageLabel=pageLibrary_PublicNoticesAndInfoSheets&amp;propertyType=document&amp;columns=1&amp;id=HMCE_CL_000090\">Notice 700/64</a> Motoring expenses</td>\n    </tr>\n  </tbody>\n</table>\n",
+    "child_section_groups": [],
+    "breadcrumbs": [
+     {
+      "base_path": "/hmrc-internal-manuals/vat-input-tax/vit10000",
+      "section_id": "VIT10000"
+     }
+    ],
+    "manual": {
+     "base_path": "/hmrc-internal-manuals/vat-input-tax"
+    }
+   }
+  },
+  {
+   "base_path": "/hmrc-internal-manuals/vat-input-tax/vit13500",
+   "title": "VAT Input Tax basics: insurance claims",
+   "schema_name": "hmrc_manual_section",
+   "document_type": "hmrc_manual_section",
+   "public_updated_at": "2016-04-06T16:44:07+01:00",
+   "details": {
+    "section_id": "VIT13500",
+    "body": "<p>Insurers cannot recover any VAT incurred in obtaining replacement goods or having repairs carried out for a policy holder. The supply of goods (or services in the case of repairs) is considered to be made to the policy holder. This is so even when payment is made directly to the supplier by the insurer.</p>\n\n<p>Subject to the normal rules a VAT registered policy holder may treat any VAT incurred on the supply as input tax. The insurer will normally pay the policy holder compensation exclusive of VAT. The policy holder will pay the supplier the tax and recover it as input tax.</p>\n\n<p>If an insurance claim is for loss or damage at a domestic property you should make sure that any VAT claimed as input tax relates only to goods used for a business purpose.</p>\n\n<p>For VAT purposes payments received by policy holders from insurers are treated as compensation for the loss incurred. They are not consideration for any supply made by the policy holder.</p>\n\n<p>In the case of repairs to motor vehicles all the VAT incurred may be claimed as input tax even if there is mixed business and private use of the vehicle.</p>\n\n<p>Most insurance claim forms ask the policy holder if they are registered for VAT. The insurer will either make a tax inclusive or tax exclusive payment to the policy holder depending upon the answer.</p>\n\n<p>However, answering yes to this question does not establish entitlement to recover input tax on the lost or damaged goods. The policy holder and insurer should resolve the matter between themselves if the policy holder is not entitled to make full recovery of input tax. This could be due to non-business use or because the taxpayer is partly exempt. HMRC staff will not negotiate on behalf of either party.</p>\n\n<p>Some policies provide insurance against the cost of legal services which may be required in connection with an insurance or indemnity claim. As with other supplies of goods or services, where payment is made by the insurer the provision of legal services is regarded as being made to the policy holder. Input tax may be deducted by the policy holder in cases where the legal services are used for the purpose of the business.</p>\n",
+    "child_section_groups": [],
+    "breadcrumbs": [
+     {
+      "base_path": "/hmrc-internal-manuals/vat-input-tax/vit10000",
+      "section_id": "VIT10000"
+     }
+    ],
+    "manual": {
+     "base_path": "/hmrc-internal-manuals/vat-input-tax"
+    }
+   }
+  }
+ ]
+}

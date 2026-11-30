@@ -1,0 +1,157 @@
+{
+ "root": {
+  "base_path": "/hmrc-internal-manuals/vat-trader-records",
+  "title": "VAT Traders’ Records Manual",
+  "schema_name": "hmrc_manual",
+  "document_type": "hmrc_manual",
+  "public_updated_at": "2025-01-16T16:02:26+00:00",
+  "details": {
+   "child_section_groups": [
+    {
+     "child_sections": [
+      {
+       "base_path": "/hmrc-internal-manuals/vat-trader-records/vatrec0500",
+       "description": "",
+       "section_id": "VATREC0500",
+       "title": "Data Protection"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-trader-records/vatrec1000",
+       "description": "",
+       "section_id": "VATREC1000",
+       "title": "Introduction: contents"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-trader-records/vatrec2000",
+       "description": "",
+       "section_id": "VATREC2000",
+       "title": "The obligation to keep records: contents"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-trader-records/vatrec3000",
+       "description": "",
+       "section_id": "VATREC3000",
+       "title": "Preserving records: contents"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-trader-records/vatrec4000",
+       "description": "",
+       "section_id": "VATREC4000",
+       "title": "VAT invoices: requirement to provide invoices: contents"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-trader-records/vatrec5000",
+       "description": "",
+       "section_id": "VATREC5000",
+       "title": "VAT invoice: contents"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-trader-records/vatrec6000",
+       "description": "",
+       "section_id": "VATREC6000",
+       "title": "VAT invoice: issuing: contents"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-trader-records/vatrec7000",
+       "description": "",
+       "section_id": "VATREC7000",
+       "title": "Computer invoicing: contents"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-trader-records/vatrec8000",
+       "description": "",
+       "section_id": "VATREC8000",
+       "title": "Duplicate invoices: contents"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-trader-records/vatrec9000",
+       "description": "",
+       "section_id": "VATREC9000",
+       "title": "Pro-forma invoices: contents"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-trader-records/vatrec10000",
+       "description": "",
+       "section_id": "VATREC10000",
+       "title": "Invoices bearing superseded VAT numbers: contents"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-trader-records/vatrec11000",
+       "description": "",
+       "section_id": "VATREC11000",
+       "title": "Recovery of amounts incorrectly shown as VAT (Debts due to the Crown), including unauthorised issue of tax invoices (Schedule 11 paragraph 5): contents"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-trader-records/vatrec12000",
+       "description": "",
+       "section_id": "VATREC12000",
+       "title": "Rounding on invoices and rounding at retailers: contents"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-trader-records/vatrec13000",
+       "description": "",
+       "section_id": "VATREC13000",
+       "title": "Credit and Debit notes: contents"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-trader-records/vatrec14000",
+       "description": "",
+       "section_id": "VATREC14000",
+       "title": "Invoicing and accounting arrangements: Authenticated receipts: contents"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-trader-records/vatrec15000",
+       "description": "",
+       "section_id": "VATREC15000",
+       "title": "Invoicing and accounting arrangements: Self-billing: contents"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-trader-records/vatrec16000",
+       "description": "",
+       "section_id": "VATREC16000",
+       "title": "Invoicing and accounting arrangements for particular businesses: contents"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-trader-records/vatrec17000",
+       "description": "",
+       "section_id": "VATREC17000",
+       "title": "Particular invoices with special arrangements: contents"
+      }
+     ],
+     "title": ""
+    },
+    {
+     "child_sections": [],
+     "title": "Updates"
+    }
+   ]
+  }
+ },
+ "pages": [
+  {
+   "base_path": "/hmrc-internal-manuals/vat-trader-records/vatrec15072",
+   "title": "Tax understated on self-billed documents: Application ",
+   "schema_name": "hmrc_manual_section",
+   "document_type": "hmrc_manual_section",
+   "public_updated_at": "2016-02-17T12:03:22+00:00",
+   "details": {
+    "section_id": "VATREC15072",
+    "body": "<p>(This content has been withheld because of exemptions in the Freedom of Information Act 2000)</p>\n\n<p>The formal Notice also serves as a demand for payment of the understated VAT. The amount shown on the Notice is seen as a debt due to the Crown and is recoverable under the VAT Act 1994 Schedule 11 paragraph 5(1). Normal debt management action is to be taken to recover the debt.</p>\n",
+    "child_section_groups": [],
+    "breadcrumbs": [
+     {
+      "base_path": "/hmrc-internal-manuals/vat-trader-records/vatrec15000",
+      "section_id": "VATREC15000"
+     },
+     {
+      "base_path": "/hmrc-internal-manuals/vat-trader-records/vatrec15070",
+      "section_id": "VATREC15070"
+     }
+    ],
+    "manual": {
+     "base_path": "/hmrc-internal-manuals/vat-trader-records"
+    }
+   }
+  }
+ ]
+}

@@ -236,6 +236,9 @@ VAT_ACT_DOC_KEY = "vat-act-1994"
 VAT_ACT_CITE = "VAT Act 1994"
 GROUP_SCHEDULES = {"7A", "8", "9"}  # reduced rate, zero rate, exemption
 
+VAT_REGS_DOC_KEY = "vat-regulations-1995"
+VAT_REGS_CITE = "VAT Regulations 1995"
+
 # Elements whose text is never part of the provision wording.
 _SKIP = {
     "Pnumber",
@@ -261,6 +264,9 @@ def _local(e) -> str:
 def _pnumber(e) -> str:
     pn = e.find(L + "Pnumber")
     return normalise("".join(pn.itertext())) if pn is not None else ""
+
+
+_DASH_ONLY = re.compile(r"^\s*[—–\-]+\s*$")
 
 
 def render_clml(root_el) -> str:
@@ -317,7 +323,10 @@ def render_clml(root_el) -> str:
     walk(root_el)
     if pending:  # a number with no text after it
         lines.append(" ".join(pending))
-    return mark_repealed_lines("\n".join(line for line in lines if line.strip()))
+    # Drop lines that are only a dash: legislation.gov.uk leaves a lone "—"
+    # in front of some provisions after the text following it was substituted.
+    kept = [line for line in lines if line.strip() and not _DASH_ONLY.match(line)]
+    return mark_repealed_lines("\n".join(kept))
 
 
 _BLOCK_CHILDREN = (
@@ -414,6 +423,22 @@ def _heading_for(e) -> str:
                 title = normalise("".join(t.itertext())).rstrip(".")
                 if title and not title.lower().startswith(("item no", "note")):
                     return title
+    # No sub-heading: fall back to the Schedule's own title, so that e.g.
+    # "Sch. 1A, para 3" still carries what the Schedule is about.
+    for a in e.iterancestors():
+        if _local(a) == "Schedule":
+            tb = a.find(L + "TitleBlock")
+            t = tb.find(L + "Title") if tb is not None else None
+            if t is not None:
+                title = normalise("".join(t.itertext())).rstrip(".")
+                if title:
+                    return title
+            # Untitled Schedule (e.g. VAT Regulations Sch. 1A): use the note of
+            # the provision it belongs to, e.g. "Regulation 145F".
+            ref = a.find(L + "Reference")
+            if ref is not None:
+                return normalise("".join(ref.itertext())).rstrip(".")
+            break
     return ""
 
 
@@ -459,7 +484,12 @@ def _top_level_p1s(container) -> List:
 
 
 def _split_provision(
-    p1, ref_base: str, sub_fmt, common: dict, heading: str
+    p1,
+    ref_base: str,
+    sub_fmt,
+    common: dict,
+    heading: str,
+    sub_provision_links: bool = True,
 ) -> List[LawPiece]:
     """
     One piece for the whole provision if it fits, otherwise one per numbered
@@ -508,7 +538,11 @@ def _split_provision(
                 _expand_parts(
                     LawPiece(
                         reference=sub_fmt(num),
-                        url=_sub_provision_url(p1, child),
+                        url=(
+                            _sub_provision_url(p1, child)
+                            if sub_provision_links
+                            else _uri(p1)
+                        ),
                         text=text,
                         **dict(base, extent=_extent(child)),
                     )
@@ -522,8 +556,8 @@ def _split_provision(
     return pieces
 
 
-def _doc_meta(root):
-    title = root.findtext(".//{%s}title" % DC_NS) or "Value Added Tax Act 1994"
+def _doc_meta(root, default_title: str):
+    title = root.findtext(".//{%s}title" % DC_NS) or default_title
     modified = root.findtext(".//{%s}modified" % DC_NS)
     return normalise(title), modified
 
@@ -568,7 +602,7 @@ def _num_key(num: str):
     return (n, (1, suffix))
 
 
-def _parse_group(chapter, sch_num: str, common: dict) -> List[LawPiece]:
+def _parse_group(chapter, sch_num: str, common: dict, cite: str) -> List[LawPiece]:
     """
     Split one Group of Schedule 7A / 8 / 9 into a preamble, items and Notes.
 
@@ -588,7 +622,7 @@ def _parse_group(chapter, sch_num: str, common: dict) -> List[LawPiece]:
     if group_title.isupper():
         group_title = group_title.capitalize()
 
-    group_ref = f"{VAT_ACT_CITE}, Sch. {sch_num}, Group {group_num}"
+    group_ref = f"{cite}, Sch. {sch_num}, Group {group_num}"
     notes_heading = f"{group_title} (Notes)" if group_title else "Notes"
     pieces: List[LawPiece] = []
     preamble: List[str] = []
@@ -712,20 +746,67 @@ def _parse_group(chapter, sch_num: str, common: dict) -> List[LawPiece]:
 
 
 def parse_vat_act(xml_bytes: bytes) -> List[LawPiece]:
+    """VAT Act 1994: "VAT Act 1994, s.30(2)", Schedules 7A/8/9 by Group."""
+    return parse_legislation(
+        xml_bytes,
+        cite=VAT_ACT_CITE,
+        doc_key=VAT_ACT_DOC_KEY,
+        provision_prefix="s.",
+        group_schedules=GROUP_SCHEDULES,
+        default_title="Value Added Tax Act 1994",
+    )
+
+
+def parse_vat_regulations(xml_bytes: bytes) -> List[LawPiece]:
+    """VAT Regulations 1995 (SI 1995/2518): "VAT Regulations 1995, reg. 13(2)"."""
+    return parse_legislation(
+        xml_bytes,
+        cite=VAT_REGS_CITE,
+        doc_key=VAT_REGS_DOC_KEY,
+        provision_prefix="reg. ",
+        group_schedules=frozenset(),
+        default_title="The Value Added Tax Regulations 1995",
+        # legislation.gov.uk's pages for statutory instruments carry no anchor
+        # for a paragraph such as reg. 13(1) (only for deeper items like
+        # 13(1)(a)), so .../regulation/13/1 lands on reg. 13 with a dead
+        # #regulation-13-1. Link paragraph pieces to the regulation's page.
+        sub_provision_links=False,
+    )
+
+
+def parse_legislation(
+    xml_bytes: bytes,
+    *,
+    cite: str,
+    doc_key: str,
+    provision_prefix: str,
+    group_schedules: Iterable[str],
+    default_title: str,
+    sub_provision_links: bool = True,
+) -> List[LawPiece]:
+    """
+    Split one legislation.gov.uk CLML document into citable pieces.
+
+    Body provisions (sections of an Act, regulations of an SI) are cited as
+    "<cite>, <provision_prefix><n>" and, when long, split into sub-provisions
+    "<cite>, <provision_prefix><n>(<m>)". Schedules are cited by paragraph,
+    except those in group_schedules, which are split by Group item and Note.
+    """
     root = etree.fromstring(
         xml_bytes,
         parser=etree.XMLParser(huge_tree=True, resolve_entities=False, no_network=True),
     )
-    title, modified = _doc_meta(root)
+    group_schedules = set(group_schedules)
+    title, modified = _doc_meta(root, default_title)
     common = dict(
         source=SOURCE_LEGISLATION,
-        doc_key=VAT_ACT_DOC_KEY,
+        doc_key=doc_key,
         title=title,
         last_updated=modified,
     )
     pieces: List[LawPiece] = []
 
-    # Sections in the body of the Act
+    # Provisions in the body (sections / regulations)
     body = root.find(f".//{L}Body")
     if body is not None:
         for p1 in _top_level_p1s(body):
@@ -734,7 +815,7 @@ def parse_vat_act(xml_bytes: bytes) -> List[LawPiece]:
             num = _pnumber(p1)
             if not num:
                 continue
-            ref = f"{VAT_ACT_CITE}, s.{num}"
+            ref = f"{cite}, {provision_prefix}{num}"
             pieces.extend(
                 _split_provision(
                     p1,
@@ -742,6 +823,7 @@ def parse_vat_act(xml_bytes: bytes) -> List[LawPiece]:
                     lambda sub, ref=ref: f"{ref}({sub})",
                     common,
                     _heading_for(p1),
+                    sub_provision_links,
                 )
             )
 
@@ -754,20 +836,20 @@ def parse_vat_act(xml_bytes: bytes) -> List[LawPiece]:
             continue
         sch_num = m.group(1)
 
-        # Schedules 7A, 8 and 9 are organised as Groups of items and Notes.
+        # In the VAT Act, Schedules 7A, 8 and 9 are Groups of items and Notes.
         # (Other schedules are plain paragraphs, even where the XML happens to
         # wrap them in a "Group" chapter, as in Schedule 13.)
         all_group_chapters = [
             ch
             for ch in sch.iter(L + "Chapter")
-            if sch_num in GROUP_SCHEDULES
+            if sch_num in group_schedules
             and not _inside(ch, ("BlockAmendment",), stop=sch)
             and ch.find(L + "Number") is not None
             and _GROUP_RE.match(normalise("".join(ch.find(L + "Number").itertext())))
         ]
         for ch in all_group_chapters:
             if _is_current_with_ancestors(ch):
-                pieces.extend(_parse_group(ch, sch_num, common))
+                pieces.extend(_parse_group(ch, sch_num, common, cite))
 
         # Ordinary schedule paragraphs (everything not inside a Group)
         for p1 in _top_level_p1s(sch):
@@ -778,7 +860,7 @@ def parse_vat_act(xml_bytes: bytes) -> List[LawPiece]:
             num = _pnumber(p1)
             if not num:
                 continue
-            ref = f"{VAT_ACT_CITE}, Sch. {sch_num}, para {num}"
+            ref = f"{cite}, Sch. {sch_num}, para {num}"
             pieces.extend(
                 _split_provision(
                     p1,
@@ -786,6 +868,7 @@ def parse_vat_act(xml_bytes: bytes) -> List[LawPiece]:
                     lambda sub, ref=ref: f"{ref}({sub})",
                     common,
                     _heading_for(p1),
+                    sub_provision_links,
                 )
             )
 
@@ -802,15 +885,36 @@ _SECTION_RE = re.compile(r"^(\d+)\.?\s+(.*)$")
 _HEADINGS = {"h2", "h3", "h4", "h5", "h6"}
 
 
+def _html_list_lines(list_el, depth: int) -> List[str]:
+    """
+    "- item" lines for a list, with nested lists indented under their item.
+    (Each item's own text excludes its nested lists, so nothing is repeated.)
+    """
+    lines: List[str] = []
+    for li in list_el:
+        if not isinstance(li.tag, str) or li.tag != "li":
+            continue
+        own = [li.text or ""]
+        nested = []
+        for child in li:
+            if child.tag in ("ul", "ol"):
+                nested.append(child)
+            else:
+                own.append(child.text_content())
+            own.append(child.tail or "")
+        text = normalise("".join(own))
+        if text:
+            lines.append(f"{'  ' * depth}- {text}")
+        for sub in nested:
+            lines.extend(_html_list_lines(sub, depth + 1))
+    return lines
+
+
 def _html_block_text(el) -> List[str]:
     """Plain-text lines for one block-level HTML element."""
     tag = el.tag if isinstance(el.tag, str) else ""
     if tag in ("ul", "ol"):
-        return [
-            f"- {normalise(li.text_content())}"
-            for li in el.iter("li")
-            if normalise(li.text_content())
-        ]
+        return _html_list_lines(el, depth=0)
     if tag == "table":
         rows = []
         for tr in el.iter("tr"):
@@ -948,3 +1052,112 @@ def parse_govuk_notice(content: dict, notice_number: str) -> List[LawPiece]:
 
     flush()
     return _dedupe_references(pieces)
+
+
+# --------------------------------------------------------------------------- #
+# GOV.UK Content API (HMRC internal manuals)
+# --------------------------------------------------------------------------- #
+
+_WITHHELD_RE = re.compile(
+    r"^\(?\s*this content has been withheld because of exemptions in the "
+    r"freedom of information act 2000\s*\)?\.?$",
+    re.I,
+)
+WITHHELD_NOTE = (
+    "[Some content withheld by HMRC under the Freedom of Information Act 2000]"
+)
+# Stub left when HMRC archives a page ("This page has been archived.",
+# "Page archived. Guidance replaced with VIT45410"). Only short pages that
+# open this way are skipped; longer pages that merely mention archiving stay.
+_ARCHIVED_STUB_RE = re.compile(r"^(this )?page (has been )?archived\b", re.I)
+_ARCHIVED_STUB_MAX_CHARS = 400
+# HMRC's standard GDPR page at the top of every manual: identical boilerplate.
+_SKIPPED_MANUAL_PAGE_TITLES = {"data protection"}
+# Older manual pages put a "Top of page" link after every section.
+_TOP_OF_PAGE_RE = re.compile(r"^(back to )?top( of page)?\.?$", re.I)
+
+
+def manual_doc_key(manual_code: str) -> str:
+    """ "VIT" -> "hmrc-manual-vit" """
+    return "hmrc-manual-" + manual_code.lower()
+
+
+def _collapse_withheld(lines: List[str]) -> List[str]:
+    out: List[str] = []
+    for line in lines:
+        # Withheld markers also appear as list items ("- (This content ...)").
+        if _WITHHELD_RE.match(line.strip().lstrip("-").strip()):
+            if not out or out[-1] != WITHHELD_NOTE:
+                out.append(WITHHELD_NOTE)
+        else:
+            out.append(line)
+    return out
+
+
+def parse_manual_page(
+    content: dict, manual_cite: str, manual_code: str, manual_title: str
+) -> List[LawPiece]:
+    """
+    One HMRC internal manual page (Content API "hmrc_manual_section") -> pieces.
+
+    Cited as "<manual_cite>, <section id>", e.g. "HMRC VAT Input Tax manual,
+    VIT13200", linked to the page itself. Long pages are split into parts with
+    the same reference. Contents pages with no text of their own, the standard
+    "Data Protection" page, archived-page stubs and fully withheld pages
+    produce no piece.
+    """
+    details = content.get("details", {})
+    section_id = (details.get("section_id") or "").strip()
+    body = details.get("body") or ""
+    page_title = normalise(content.get("title", ""))
+    if not section_id or not body.strip():
+        return []
+    if page_title.lower() in _SKIPPED_MANUAL_PAGE_TITLES:
+        return []
+
+    tree = lxml_html.fragment_fromstring(body, create_parent="div")
+    # Drop "Top of page" back-links (keeping the text that follows them).
+    for a in list(tree.iter("a")):
+        if (a.get("href") or "").lower() in ("#top", "#top-of-page"):
+            a.drop_tree()
+    container = tree
+    if (
+        len(tree) == 1
+        and tree[0].tag == "div"
+        and "govspeak" in (tree[0].get("class") or "")
+    ):
+        container = tree[0]
+    lines: List[str] = []
+    if container.text and container.text.strip():
+        lines.append(normalise(container.text))
+    for el in container:
+        lines.extend(_html_block_text(el))
+        if el.tail and el.tail.strip():
+            lines.append(normalise(el.tail))
+    lines = _collapse_withheld(
+        [
+            line
+            for line in lines
+            if line.strip() and not _TOP_OF_PAGE_RE.match(line.strip())
+        ]
+    )
+    if not lines or all(line == WITHHELD_NOTE for line in lines):
+        return []
+    text = "\n".join(lines)
+    if len(text) <= _ARCHIVED_STUB_MAX_CHARS and _ARCHIVED_STUB_RE.match(text):
+        return []
+
+    return _dedupe_references(
+        _expand_parts(
+            LawPiece(
+                source=SOURCE_GOVUK,
+                doc_key=manual_doc_key(manual_code),
+                title=manual_title,
+                reference=f"{manual_cite}, {section_id.upper()}",
+                url=f"{GOVUK_BASE}{content['base_path']}",
+                last_updated=content.get("public_updated_at"),
+                text="\n".join(lines),
+                heading=page_title,
+            )
+        )
+    )

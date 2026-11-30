@@ -1,0 +1,127 @@
+{
+ "root": {
+  "base_path": "/hmrc-internal-manuals/vat-food",
+  "title": "VAT Food",
+  "schema_name": "hmrc_manual",
+  "document_type": "hmrc_manual",
+  "public_updated_at": "2024-07-24T13:30:06+01:00",
+  "details": {
+   "child_section_groups": [
+    {
+     "child_sections": [
+      {
+       "base_path": "/hmrc-internal-manuals/vat-food/vfood0100",
+       "description": "",
+       "section_id": "VFOOD0100",
+       "title": "Data Protection"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-food/vfood0120",
+       "description": "",
+       "section_id": "VFOOD0120",
+       "title": "Scope of this Guidance"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-food/vfood0180",
+       "description": "",
+       "section_id": "VFOOD0180",
+       "title": "Purpose and origin of the relief"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-food/vfood0200",
+       "description": "",
+       "section_id": "VFOOD0200",
+       "title": "UK VAT Law"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-food/vfood0220",
+       "description": "",
+       "section_id": "VFOOD0220",
+       "title": "Interpretation of Group 1"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-food/vfood0240",
+       "description": "",
+       "section_id": "VFOOD0240",
+       "title": "History since the introduction of VAT"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-food/vfood0280",
+       "description": "",
+       "section_id": "VFOOD0280",
+       "title": "Role of VAT Directorate"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-food/vfood0500",
+       "description": "",
+       "section_id": "VFOOD0500",
+       "title": "Items benefiting from the relief"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-food/vfood4000",
+       "description": "",
+       "section_id": "VFOOD4000",
+       "title": "Excepted items"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-food/vfood9900",
+       "description": "",
+       "section_id": "VFOOD9900",
+       "title": "Asian food products"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-food/vfood9940",
+       "description": "",
+       "section_id": "VFOOD9940",
+       "title": "Agricultural grants, subsidies and price guarantees"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-food/vfood9950",
+       "description": "",
+       "section_id": "VFOOD9950",
+       "title": "Milk quotas"
+      },
+      {
+       "base_path": "/hmrc-internal-manuals/vat-food/vfood9970",
+       "description": "",
+       "section_id": "VFOOD9970",
+       "title": "Potato quotas"
+      }
+     ],
+     "title": ""
+    },
+    {
+     "child_sections": [],
+     "title": "Updates"
+    }
+   ]
+  }
+ },
+ "pages": [
+  {
+   "base_path": "/hmrc-internal-manuals/vat-food/vfood3680",
+   "title": "Items benefiting from the relief: live animals: list of policy changes and dates",
+   "schema_name": "hmrc_manual_section",
+   "document_type": "hmrc_manual_section",
+   "public_updated_at": "2022-07-08T14:40:07+01:00",
+   "details": {
+    "section_id": "VFOOD3680",
+    "body": "<p>Since VAT was introduced the following changes have taken place. In this table, ZR indicates that the animal is zero-rated, and SR that it is standard-rated.</p>\n\n<table>\n  <thead>\n    <tr>\n      <th>Animal</th>\n      <th>Date</th>\n      <th>VAT</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <td>Bull hire for insemination purposes</td>\n      <td>Sept 1988</td>\n      <td>ZR</td>\n    </tr>\n    <tr>\n      <td>Fish used as bait (provided fish is fit for human consumption at the time of supply)</td>\n      <td>1st Oct 1992</td>\n      <td>ZR</td>\n    </tr>\n    <tr>\n      <td>Ostriches</td>\n      <td>1st April 1995</td>\n      <td>ZR</td>\n    </tr>\n    <tr>\n      <td>BSE-infected cattle</td>\n      <td>1st Aug 1996</td>\n      <td>SR</td>\n    </tr>\n  </tbody>\n</table>\n",
+    "child_section_groups": [],
+    "breadcrumbs": [
+     {
+      "base_path": "/hmrc-internal-manuals/vat-food/vfood0500",
+      "section_id": "VFOOD0500"
+     },
+     {
+      "base_path": "/hmrc-internal-manuals/vat-food/vfood3600",
+      "section_id": "VFOOD3600"
+     }
+    ],
+    "manual": {
+     "base_path": "/hmrc-internal-manuals/vat-food"
+    }
+   }
+  }
+ ]
+}

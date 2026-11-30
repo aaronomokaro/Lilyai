@@ -119,6 +119,9 @@ class _HostThrottle:
             await asyncio.sleep(delay)
 
 
+HostThrottle = _HostThrottle  # public name, also used to throttle crawls
+
+
 class LinkChecker:
     def __init__(
         self,
@@ -128,13 +131,28 @@ class LinkChecker:
         max_attempts: int = 4,
         backoff_base: float = 2.0,
         max_backoff: float = 60.0,
+        request_deadline: float = 90.0,
     ):
         self.client = client
         self.throttle = _HostThrottle(rate_per_host, max_in_flight_per_host)
         self.max_attempts = max_attempts
         self.backoff_base = backoff_base
         self.max_backoff = max_backoff
+        # Hard cap on one request, including DNS resolution, which httpx's own
+        # timeouts don't cover: a stalled resolver must not hang the whole run.
+        self.request_deadline = request_deadline
         self.requests_made = 0
+
+    async def _send_once(
+        self, method: str, url: str, read_body: bool
+    ) -> httpx.Response:
+        req = self.client.build_request(method, url)
+        resp = await self.client.send(req, stream=not read_body, follow_redirects=False)
+        if read_body:
+            await resp.aread()
+        else:
+            await resp.aclose()
+        return resp
 
     async def _request(self, method: str, url: str, read_body: bool) -> httpx.Response:
         """One throttled request with retries. Never follows redirects itself."""
@@ -146,15 +164,18 @@ class LinkChecker:
                 await self.throttle.wait_turn(host)
                 self.requests_made += 1
                 try:
-                    req = self.client.build_request(method, url)
-                    resp = await self.client.send(
-                        req, stream=not read_body, follow_redirects=False
+                    resp = await asyncio.wait_for(
+                        self._send_once(method, url, read_body),
+                        timeout=self.request_deadline,
                     )
-                    if read_body:
-                        await resp.aread()
-                    else:
-                        await resp.aclose()
                     last_exc = None
+                except asyncio.TimeoutError:
+                    last_exc, resp = (
+                        httpx.TimeoutException(
+                            f"no response within {self.request_deadline:.0f}s"
+                        ),
+                        None,
+                    )
                 except httpx.TransportError as e:
                     last_exc, resp = e, None
             if resp is not None and resp.status_code not in RETRY_STATUSES:

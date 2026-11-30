@@ -23,12 +23,16 @@ from app.services.law_parsing import (
     MAX_PIECE_CHARS,
     SOURCE_GOVUK,
     SOURCE_LEGISLATION,
+    WITHHELD_NOTE,
     _num_key,
     is_repealed_text,
     make_point_id,
+    manual_doc_key,
     mark_repealed_lines,
     parse_govuk_notice,
+    parse_manual_page,
     parse_vat_act,
+    parse_vat_regulations,
     split_for_length,
 )
 
@@ -468,3 +472,193 @@ def test_no_legislation_url_uses_a_wrapper_path(act):
     for p in act:
         if ", Note " in p.reference:
             assert "/paragraph/wrapper" not in p.url, (p.reference, p.url)
+
+
+def test_nested_list_items_are_not_repeated():
+    from lxml import html
+
+    from app.services.law_parsing import _html_block_text
+
+    el = html.fragment_fromstring(
+        "<ul><li>outer one<ul><li>inner a</li><li>inner b</li></ul></li><li>outer two</li></ul>"
+    )
+    assert _html_block_text(el) == [
+        "- outer one",
+        "  - inner a",
+        "  - inner b",
+        "- outer two",
+    ]
+
+
+# --------------------------------------------------------------------------- #
+# VAT Regulations 1995 (SI 1995/2518)
+# --------------------------------------------------------------------------- #
+
+REGS = "https://www.legislation.gov.uk/uksi/1995/2518"
+
+
+@pytest.fixture(scope="module")
+def regs_by_ref():
+    out = {}
+    for p in parse_vat_regulations((FIXTURES / "vat_regs_sample.xml").read_bytes()):
+        out.setdefault(p.reference, []).append(p)
+    return out
+
+
+def test_regulations_metadata(regs_by_ref):
+    pieces = [p for ps in regs_by_ref.values() for p in ps]
+    assert {p.source for p in pieces} == {SOURCE_LEGISLATION}
+    assert {p.doc_key for p in pieces} == {"vat-regulations-1995"}
+    assert {p.title for p in pieces} == {"The Value Added Tax Regulations 1995"}
+    assert {p.last_updated for p in pieces} == {"2026-08-04"}
+
+
+def test_short_regulation_is_one_piece(regs_by_ref):
+    reg3 = one(regs_by_ref, "VAT Regulations 1995, reg. 3")
+    assert reg3.url == f"{REGS}/regulation/3"
+    assert reg3.heading == "Revocations and savings"
+
+
+def test_long_regulation_splits_by_paragraph(regs_by_ref):
+    assert "VAT Regulations 1995, reg. 13" not in regs_by_ref
+    p = one(regs_by_ref, "VAT Regulations 1995, reg. 13(1)")
+    # SI pages have no anchor for paragraph (1), so link to the regulation.
+    assert p.url == f"{REGS}/regulation/13"
+    assert p.heading == "Obligation to provide a VAT invoice"
+    assert p.text.startswith("Save as otherwise provided in these Regulations")
+    refs = [r for r in regs_by_ref if r.startswith("VAT Regulations 1995, reg. 13(")]
+    assert refs[:3] == [
+        "VAT Regulations 1995, reg. 13(1)",
+        "VAT Regulations 1995, reg. 13(1ZA)",
+        "VAT Regulations 1995, reg. 13(1A)",
+    ]
+
+
+def test_lone_editorial_dash_is_dropped(regs_by_ref):
+    # reg. 13 opens with a bare "—" in the XML; it must not become a piece or a line.
+    for ps in regs_by_ref.values():
+        for p in ps:
+            assert p.text.strip() not in ("—", "-", "–")
+            assert "\n—\n" not in f"\n{p.text}\n"
+
+
+def test_repealed_regulation_is_skipped(regs_by_ref):
+    assert not any(r.startswith("VAT Regulations 1995, reg. A13") for r in regs_by_ref)
+
+
+def test_regulations_schedule_paragraph_and_fallback_heading(regs_by_ref):
+    p = one(regs_by_ref, "VAT Regulations 1995, Sch. 1A, para 1")
+    assert p.url == f"{REGS}/schedule/1A/paragraph/1"
+    # Sch. 1A has no title; its heading falls back to the provision it serves.
+    assert p.heading == "Regulation 145F"
+
+
+def test_act_schedule_paragraph_gets_schedule_title_as_heading(by_ref):
+    p = one(by_ref, "VAT Act 1994, Sch. 1, para 3")
+    assert p.heading  # from its own sub-heading or, failing that, the Schedule title
+
+
+# --------------------------------------------------------------------------- #
+# HMRC internal manuals (GOV.UK Content API)
+# --------------------------------------------------------------------------- #
+
+
+def manual_pages(code):
+    data = json.loads((FIXTURES / f"manual_{code.lower()}_sample.json").read_text())
+    return data["root"], {p["details"]["section_id"]: p for p in data["pages"]}
+
+
+CITES = {
+    "VIT": "HMRC VAT Input Tax manual",
+    "VBNB": "HMRC VAT Business/Non-Business manual",
+    "VFOOD": "HMRC VAT Food manual",
+    "VATREC": "HMRC VAT Traders' Records manual",
+}
+
+
+def parse_page(code, section_id):
+    root, pages = manual_pages(code)
+    return parse_manual_page(pages[section_id], CITES[code], code, root["title"])
+
+
+def test_manual_page_reference_url_and_metadata():
+    (p,) = parse_page("VIT", "VIT13200")
+    assert p.reference == "HMRC VAT Input Tax manual, VIT13200"
+    assert p.url == "https://www.gov.uk/hmrc-internal-manuals/vat-input-tax/vit13200"
+    assert p.source == SOURCE_GOVUK
+    assert p.doc_key == "hmrc-manual-vit"
+    assert p.title == "VAT Input Tax"
+    assert p.heading == "VAT Input Tax basics: reasons for input tax restrictions"
+    assert p.last_updated == "2022-06-30T12:39:40+01:00"
+    assert p.text.startswith("The input tax restrictions are in place")
+
+
+def test_long_manual_page_split_into_parts_with_same_reference():
+    ps = parse_page("VIT", "VIT13500")
+    assert [p.part for p in ps] == [0, 1]
+    assert {p.reference for p in ps} == {"HMRC VAT Input Tax manual, VIT13500"}
+    assert len({p.point_id for p in ps}) == 2
+    assert all(len(p.text) <= MAX_PIECE_CHARS for p in ps)
+
+
+@pytest.mark.parametrize(
+    "code,section_id,why",
+    [
+        ("VIT", "VIT10000", "contents page with no text of its own"),
+        ("VBNB", "VBNB10000", "contents page with no text of its own"),
+        ("VIT", "VIT05000", "standard HMRC Data Protection page"),
+        ("VIT", "VIT11000", "archived-page stub"),
+        ("VIT", "VIT10800", "entirely withheld under FOI"),
+        ("VBNB", "VBNB57200", "entirely withheld under FOI"),
+    ],
+)
+def test_manual_pages_without_usable_text_produce_no_piece(code, section_id, why):
+    assert parse_page(code, section_id) == [], why
+
+
+def test_partly_withheld_page_keeps_text_and_notes_the_gap():
+    (p,) = parse_page("VATREC", "VATREC15072")
+    assert p.reference == "HMRC VAT Traders' Records manual, VATREC15072"
+    assert WITHHELD_NOTE in p.text
+    assert "This content has been withheld" not in p.text
+    assert "debt due to the Crown" in p.text
+
+
+def test_manual_table_rendered_as_rows():
+    (p,) = parse_page("VFOOD", "VFOOD3680")
+    assert p.reference == "HMRC VAT Food manual, VFOOD3680"
+    assert "Animal | Date | VAT" in p.text
+
+
+def test_manual_doc_keys():
+    assert manual_doc_key("VIT") == "hmrc-manual-vit"
+    assert manual_doc_key("VATREC") == "hmrc-manual-vatrec"
+
+
+def test_archived_stub_rule_keeps_longer_pages_that_mention_archiving():
+    page = {
+        "base_path": "/hmrc-internal-manuals/vat-input-tax/vit99999",
+        "title": "Example",
+        "details": {
+            "section_id": "VIT99999",
+            "body": "<p>Page archived guidance used to say X. "
+            + "Detail. " * 80
+            + "</p>",
+        },
+    }
+    assert len(parse_manual_page(page, CITES["VIT"], "VIT", "VAT Input Tax")) == 1
+
+
+def test_top_of_page_links_are_dropped():
+    page = {
+        "base_path": "/hmrc-internal-manuals/vat-business-non-business/vbnb99999",
+        "title": "Example",
+        "details": {
+            "section_id": "VBNB99999",
+            "body": '<p>First part.</p><p><a href="#Top">Top of page</a></p>'
+            '<h2>Next</h2><p>Second part.<a href="#Top">Top of page</a> Third.</p>',
+        },
+    }
+    (p,) = parse_manual_page(page, CITES["VBNB"], "VBNB", "VAT Business/Non-Business")
+    assert "Top of page" not in p.text
+    assert "First part." in p.text and "Second part. Third." in p.text

@@ -3,8 +3,11 @@ Ingest the official UK law library into the `law_library` Qdrant collection.
 
 Sources:
   - VAT Act 1994 (sections and all Schedules) from legislation.gov.uk's XML API
+  - VAT Regulations 1995 (SI 1995/2518) from legislation.gov.uk's XML API
   - HMRC VAT Notices 700, 700/1 (and its supplement) and 700/65 from the
     GOV.UK Content API
+  - HMRC internal manuals VIT, VBNB, VFOOD and VATREC from the GOV.UK Content
+    API, crawled page by page (throttled per host)
 
 Safe to re-run: point IDs are derived from each piece's reference, unchanged
 pieces are not re-embedded, and pieces that have disappeared from a source are
@@ -25,7 +28,8 @@ Usage (from backend/):
   python scripts/ingest_law_library.py --source govuk     # one source only
   python scripts/ingest_law_library.py --dry-run --from-dir DIR
       # parse previously saved files instead of fetching (vat_act.xml,
-      # n700.json, n7001.json, n7001s.json, n70065.json); links are still checked
+      # vat_regs.xml, n700.json, n7001.json, n7001s.json, n70065.json,
+      # manual_<code>.json, as written by --save-dir); links are still checked
 """
 
 import argparse
@@ -38,6 +42,7 @@ from collections import Counter
 from datetime import date
 from pathlib import Path
 from typing import List, Optional
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -47,16 +52,20 @@ from app.services.law_parsing import (  # noqa: E402
     LINK_FIELDS,
     SOURCE_GOVUK,
     SOURCE_LEGISLATION,
-    VAT_ACT_DOC_KEY,
     LawPiece,
+    manual_doc_key,
+    normalise,
     notice_doc_key,
     parse_govuk_notice,
+    parse_manual_page,
     parse_vat_act,
+    parse_vat_regulations,
 )
 from app.services.link_checker import (  # noqa: E402
     LINK_BROKEN,
     LINK_OK,
     LINK_REDIRECTED,
+    HostThrottle,
     LinkChecker,
     LinkResult,
 )
@@ -66,7 +75,28 @@ log = logging.getLogger("ingest_law_library")
 # A generic client name; no personal or project details are sent.
 USER_AGENT = "law-library-ingest/1.0"
 
-VAT_ACT_URL = "https://www.legislation.gov.uk/ukpga/1994/23/data.xml"
+LEGISLATION = [
+    # (name, XML data URL, parser, saved-file name for --from-dir/--save-dir)
+    (
+        "VAT Act 1994",
+        "https://www.legislation.gov.uk/ukpga/1994/23/data.xml",
+        parse_vat_act,
+        "vat_act.xml",
+    ),
+    (
+        "VAT Regulations 1995 (SI 1995/2518)",
+        "https://www.legislation.gov.uk/uksi/1995/2518/data.xml",
+        parse_vat_regulations,
+        "vat_regs.xml",
+    ),
+]
+MANUALS = [
+    # (section-id prefix, GOV.UK slug under /hmrc-internal-manuals/, citation name)
+    ("VIT", "vat-input-tax", "HMRC VAT Input Tax manual"),
+    ("VBNB", "vat-business-non-business", "HMRC VAT Business/Non-Business manual"),
+    ("VFOOD", "vat-food", "HMRC VAT Food manual"),
+    ("VATREC", "vat-trader-records", "HMRC VAT Traders' Records manual"),
+]
 GOVUK_CONTENT_API = "https://www.gov.uk/api/content"
 NOTICES = [
     # (notice number, GOV.UK path, saved-file name for --from-dir)
@@ -98,6 +128,7 @@ EMBED_CONCURRENCY = 10
 EMBED_RETRIES = 5
 
 LINK_CHECK_RATE_PER_HOST = 3.0  # requests per second, per host
+CRAWL_RATE_PER_HOST = 3.0  # fetching manual pages: same courtesy limit
 
 
 # --------------------------------------------------------------------------- #
@@ -122,19 +153,101 @@ async def fetch(client: httpx.AsyncClient, url: str) -> httpx.Response:
     raise RuntimeError(f"Giving up on {url}")
 
 
-async def load_documents(sources: List[str], from_dir: Optional[Path]) -> List[tuple]:
+class Fetcher:
+    """GET with retries (see fetch) plus per-host throttling for crawls."""
+
+    def __init__(self, client: httpx.AsyncClient, rate_per_host: float):
+        self.client = client
+        self.throttle = HostThrottle(rate_per_host, max_in_flight=4)
+        self.requests = 0
+
+    async def get(self, url: str) -> httpx.Response:
+        host = urlsplit(url).netloc
+        async with self.throttle.semaphore(host):
+            await self.throttle.wait_turn(host)
+            self.requests += 1
+            return await fetch(self.client, url)
+
+
+async def crawl_manual(fetcher: Fetcher, slug: str) -> dict:
+    """
+    Fetch a whole HMRC manual from the Content API: the manual's root, then
+    every section page reachable through child_section_groups, breadth first.
+    Returns {"root": {...}, "pages": [{...}, ...]}. Raises if any page fails,
+    so a partial crawl can never cause stored pages to be deleted.
+    """
+    prefix = f"/hmrc-internal-manuals/{slug}"
+    root = (await fetcher.get(f"{GOVUK_CONTENT_API}{prefix}")).json()
+
+    def children(content: dict) -> List[str]:
+        groups = content.get("details", {}).get("child_section_groups") or []
+        return [
+            c["base_path"]
+            for g in groups
+            for c in g.get("child_sections", [])
+            if c.get("base_path", "").startswith(prefix + "/")
+        ]
+
+    seen, pages, failed = set(), [], []
+    frontier = children(root)
+    while frontier:
+        batch = [bp for bp in dict.fromkeys(frontier) if bp not in seen]
+        seen.update(batch)
+
+        async def one(bp):
+            try:
+                return (await fetcher.get(f"{GOVUK_CONTENT_API}{bp}")).json()
+            except Exception as e:  # noqa: BLE001 - reported below
+                failed.append((bp, repr(e)))
+                return None
+
+        results = await asyncio.gather(*(one(bp) for bp in batch))
+        frontier = []
+        for content in results:
+            if content is not None:
+                pages.append(content)
+                frontier.extend(children(content))
+        log.info("  %s: %d pages fetched so far", slug, len(pages))
+    if failed:
+        raise RuntimeError(
+            f"Manual {slug}: {len(failed)} page(s) could not be fetched: "
+            + "; ".join(f"{bp} ({err})" for bp, err in failed)
+        )
+    return {"root": root, "pages": pages}
+
+
+async def load_documents(
+    sources: List[str], from_dir: Optional[Path], save_dir: Optional[Path] = None
+) -> List[tuple]:
     """Returns [(doc_key, source, [LawPiece])]."""
     docs = []
+
+    def save(name: str, data) -> None:
+        if save_dir:
+            save_dir.mkdir(parents=True, exist_ok=True)
+            path = save_dir / name
+            if isinstance(data, bytes):
+                path.write_bytes(data)
+            else:
+                path.write_text(json.dumps(data, ensure_ascii=False))
+
     async with httpx.AsyncClient(
         headers={"User-Agent": USER_AGENT}, timeout=180.0, follow_redirects=True
     ) as client:
+        fetcher = Fetcher(client, CRAWL_RATE_PER_HOST)
+
         if "legislation" in sources:
-            if from_dir:
-                xml = (from_dir / "vat_act.xml").read_bytes()
-            else:
-                log.info("Fetching VAT Act 1994 from legislation.gov.uk")
-                xml = (await fetch(client, VAT_ACT_URL)).content
-            docs.append((VAT_ACT_DOC_KEY, SOURCE_LEGISLATION, parse_vat_act(xml)))
+            for name, url, parser, filename in LEGISLATION:
+                if from_dir:
+                    xml = (from_dir / filename).read_bytes()
+                else:
+                    log.info("Fetching %s from legislation.gov.uk", name)
+                    xml = (await fetcher.get(url)).content
+                    save(filename, xml)
+                pieces = parser(xml)
+                docs.append(
+                    (pieces[0].doc_key if pieces else name, SOURCE_LEGISLATION, pieces)
+                )
 
         if "govuk" in sources:
             for number, path, filename in NOTICES:
@@ -142,7 +255,8 @@ async def load_documents(sources: List[str], from_dir: Optional[Path]) -> List[t
                     content = json.loads((from_dir / filename).read_text())
                 else:
                     log.info("Fetching VAT Notice %s from GOV.UK", number)
-                    content = (await fetch(client, GOVUK_CONTENT_API + path)).json()
+                    content = (await fetcher.get(GOVUK_CONTENT_API + path)).json()
+                    save(filename, content)
                 docs.append(
                     (
                         notice_doc_key(number),
@@ -150,6 +264,33 @@ async def load_documents(sources: List[str], from_dir: Optional[Path]) -> List[t
                         parse_govuk_notice(content, number),
                     )
                 )
+
+        if "manuals" in sources:
+            for code, slug, cite in MANUALS:
+                filename = f"manual_{code.lower()}.json"
+                if from_dir:
+                    crawl = json.loads((from_dir / filename).read_text())
+                else:
+                    log.info("Crawling HMRC manual %s (%s) from GOV.UK", code, slug)
+                    crawl = await crawl_manual(fetcher, slug)
+                    save(filename, crawl)
+                manual_title = normalise(crawl["root"].get("title", cite))
+                pieces = [
+                    piece
+                    for page in sorted(
+                        crawl["pages"], key=lambda c: c["details"].get("section_id", "")
+                    )
+                    for piece in parse_manual_page(page, cite, code, manual_title)
+                ]
+                log.info(
+                    "  %s: %d pages crawled -> %d pieces",
+                    code,
+                    len(crawl["pages"]),
+                    len(pieces),
+                )
+                docs.append((manual_doc_key(code), SOURCE_GOVUK, pieces))
+        if not from_dir:
+            log.info("Fetched sources with %d requests", fetcher.requests)
     return docs
 
 
@@ -262,9 +403,15 @@ def log_summary(per_source: dict) -> None:
 
 
 async def main(args) -> int:
-    sources = ["legislation", "govuk"] if args.source == "all" else [args.source]
+    sources = (
+        ["legislation", "govuk", "manuals"] if args.source == "all" else [args.source]
+    )
     t0 = time.monotonic()
-    docs = await load_documents(sources, Path(args.from_dir) if args.from_dir else None)
+    docs = await load_documents(
+        sources,
+        Path(args.from_dir) if args.from_dir else None,
+        Path(args.save_dir) if args.save_dir else None,
+    )
 
     for doc_key, _, pieces in docs:
         if not pieces:
@@ -415,7 +562,17 @@ def parse_args(argv=None):
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    ap.add_argument("--source", choices=["all", "legislation", "govuk"], default="all")
+    ap.add_argument(
+        "--source",
+        choices=["all", "legislation", "govuk", "manuals"],
+        default="all",
+        help="legislation = VAT Act + Regulations; govuk = HMRC notices; "
+        "manuals = HMRC internal manuals",
+    )
+    ap.add_argument(
+        "--save-dir",
+        help="also save every fetched source file here (for --from-dir or fixtures)",
+    )
     ap.add_argument(
         "--dry-run",
         action="store_true",
