@@ -11,6 +11,7 @@ import { useProgressStore } from '@/stores/progressStore'
 import { documents as docsApi, queries as queriesApi, outputs as outputsApi, conversations as conversationsApi } from '@/lib/api'
 import { useConversationStore } from '@/stores/conversationStore'
 import { formatDateTime } from '@/lib/datetime'
+import { sourceAvailability, type DocsLoad } from '@/lib/sourcePicker'
 import type { Document, Citation, ConversationTurn, SourceChoice } from '@/types/api'
 
 // The source selector above the question box
@@ -19,7 +20,6 @@ const SOURCE_OPTIONS: { value: SourceChoice; label: string }[] = [
   { value: 'documents', label: 'My documents' },
   { value: 'both',      label: 'Both' },
 ]
-const NO_DOCUMENTS_HINT = 'Upload documents to search them too'
 
 const STEP_LABELS: Record<string, string> = {
   classified:            'Intent classified',
@@ -111,7 +111,9 @@ export default function QueryPage() {
   // ("Both" with documents, "UK tax law" without). Restored from the
   // conversation when one is reopened, so follow-ups keep it.
   const [sources, setSources] = useState<SourceChoice | null>(null)
-  const [docsLoaded, setDocsLoaded] = useState(false)
+  const [docsLoad, setDocsLoad] = useState<DocsLoad>('loading')
+  // Bumped by "Retry" to load the documents list again.
+  const [docsAttempt, setDocsAttempt] = useState(0)
   // The conversation whose messages are on screen (undefined = new). Lets the
   // route effect tell "URL caught up with the conversation we just started"
   // apart from "user opened a different conversation".
@@ -127,13 +129,21 @@ export default function QueryPage() {
   const { step, clear: clearProgress } = useProgressStore()
 
   // Load ready documents for context panel
+  // A failure is kept as 'error', not treated as "no documents".
   useEffect(() => {
+    let cancelled = false
+    setDocsLoad('loading')
     docsApi.list().then(all => {
+      if (cancelled) return
       const ready = all.filter(d => d.status === 'ready')
       setAvailableDocs(ready)
       setActiveDocs(new Set(ready.map(d => d.id)))
-    }).catch(() => {}).finally(() => setDocsLoaded(true))
-  }, [])
+      setDocsLoad('loaded')
+    }).catch(() => {
+      if (!cancelled) setDocsLoad('error')
+    })
+    return () => { cancelled = true }
+  }, [docsAttempt])
 
   // Load the conversation in the URL, or reset for a new one ("New query").
   useEffect(() => {
@@ -332,8 +342,10 @@ export default function QueryPage() {
 
   const activeCount = activeDocs.size
   const readyDocs = availableDocs.filter(d => d.status === 'ready')
-  // Without documents only "UK tax law" is available, whatever was saved.
-  const hasDocs = readyDocs.length > 0
+  // Without documents (or if they couldn't be loaded) only "UK tax law" is
+  // available, whatever was saved.
+  const availability = sourceAvailability(docsLoad, readyDocs.length)
+  const hasDocs = availability.documentsSelectable
   const selectedSources: SourceChoice = !hasDocs ? 'law' : (sources ?? 'both')
 
   return (
@@ -508,7 +520,7 @@ export default function QueryPage() {
                       aria-checked={selectedSources === o.value}
                       className={selectedSources === o.value ? 'on' : ''}
                       disabled={unavailable || composerLocked}
-                      title={unavailable ? NO_DOCUMENTS_HINT : undefined}
+                      title={unavailable ? availability.hint ?? undefined : undefined}
                       onClick={() => setSources(o.value)}
                     >
                       {o.label}
@@ -516,7 +528,18 @@ export default function QueryPage() {
                   )
                 })}
               </div>
-              {docsLoaded && !hasDocs && <span className="sp-hint">{NO_DOCUMENTS_HINT}</span>}
+              {availability.hint && (
+                availability.isError ? (
+                  <span className="sp-hint sp-error" role="alert">
+                    {availability.hint}.{' '}
+                    <button type="button" className="sp-retry" onClick={() => setDocsAttempt(n => n + 1)}>
+                      Retry
+                    </button>
+                  </span>
+                ) : (
+                  <span className="sp-hint">{availability.hint}</span>
+                )
+              )}
             </div>
             <div className="composer-box">
               <textarea
