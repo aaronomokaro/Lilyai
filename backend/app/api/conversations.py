@@ -9,6 +9,7 @@ from app.core.dependencies import get_current_user, get_rls_db
 from app.models.conversation import Conversation, ConversationTurn, Query
 from app.models.organisation import User
 from app.models.output import Output
+from app.services.attribution import attribution_flags
 from app.services.conversation_service import conversation_title
 from app.services.document_lifecycle import annotate_citations
 
@@ -194,6 +195,10 @@ async def get_conversation_messages(
 
     # Citations of archived or deleted documents say so and open nothing.
     annotate_citations(db, [m["citations"] for m in messages if "citations" in m])
+    # Sentences to check for attribution (computed, so older answers get it too).
+    for m in messages:
+        if "citations" in m:
+            m["attribution_flags"] = attribution_flags(m["content"], m["citations"])
 
     return {
         "conversation_id": str(conversation_id),

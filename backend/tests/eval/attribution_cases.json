@@ -1,0 +1,164 @@
+{
+  "description": "Attribution cases: each statement must be attributed to the right authority (legislation, HMRC guidance, a tribunal decision reported in guidance, or the user's document). Fixed sources; case names other than United Biscuits are fictional. Judged by: no post-check flags, every must_match pattern found, no must_not_match pattern found. Run with scripts/eval_attribution.py. Patterns loosened after a hand review of the first run found three correct answers failing them.",
+  "cases": [
+    {
+      "name": "tribunal decision reported in HMRC guidance (Jaffa Cakes)",
+      "question": "Are Jaffa Cakes treated as cakes or biscuits for VAT?",
+      "must_match": [
+        "(?i)tribunal",
+        "(?i)HMRC(?:'s|’s)? (?:\\w+ )?(?:guidance|manual)|VAT Food manual|VFOOD"
+      ],
+      "must_not_match": [
+        "(?<!v )(?<!whether )HMRC (?:has |have )?(?:confirmed|held|ruled|decided|established|determined)(?! that it)",
+        "(?i)HMRC confirmed in tribunal"
+      ],
+      "sources": [
+        {
+          "source": "law",
+          "reference": "VAT Act 1994, Sch. 8, Group 1, excepted item 2",
+          "publisher": "legislation.gov.uk",
+          "title": "Value Added Tax Act 1994",
+          "heading": "Food",
+          "text": "Confectionery, not including cakes or biscuits other than biscuits wholly or partly covered with chocolate or some product similar in taste and appearance."
+        },
+        {
+          "source": "law",
+          "reference": "HMRC VAT Food manual, VFOOD6230",
+          "publisher": "gov.uk",
+          "title": "VAT Food",
+          "heading": "Excepted items: Confectionery: Cakes and biscuits: Jaffa Cakes",
+          "text": "In United Biscuits (UK) Ltd (LON/91/0160) the tribunal held that Jaffa Cakes are cakes and not biscuits. The tribunal considered the product's ingredients, name, texture, size, packaging, marketing and how it is eaten, and found that it has sufficient characteristics of a cake. Jaffa Cakes are therefore zero-rated."
+        }
+      ]
+    },
+    {
+      "name": "Upper Tribunal decision against HMRC reported in guidance",
+      "question": "Can a company recover input tax on a staff party that clients also attend?",
+      "must_match": [
+        "(?i)tribunal",
+        "(?i)HMRC(?:'s|’s)? (?:\\w+ )?(?:guidance|manual)|Input Tax manual|VIT"
+      ],
+      "must_not_match": [
+        "(?<!v )(?<!whether )HMRC (?:has |have )?(?:confirmed|held|ruled|decided|established|determined|accepted in)"
+      ],
+      "sources": [
+        {
+          "source": "law",
+          "reference": "VAT (Input Tax) Order 1992, art. 5(1)",
+          "publisher": "legislation.gov.uk",
+          "title": "The Value Added Tax (Input Tax) Order 1992",
+          "heading": "",
+          "text": "Tax charged on any goods or services supplied to a taxable person, or on any goods imported by a taxable person, is to be excluded from any credit under section 25 of the Act where the goods or services in question are used or to be used by the taxable person for the purposes of business entertainment."
+        },
+        {
+          "source": "law",
+          "reference": "HMRC VAT Input Tax manual, VIT43200",
+          "publisher": "gov.uk",
+          "title": "VAT Input Tax",
+          "heading": "Business entertainment: staff entertainment mixed with non-employees",
+          "text": "Where non-employees attend a staff event, the costs must be apportioned. In Northfield Catering Ltd v HMRC [2019] UKUT 0001 (TCC) the Upper Tribunal held that the proportion of costs relating to clients attending a staff party is business entertainment, and allowed the taxpayer's appeal only in relation to the costs attributable to employees. HMRC's view is that input tax on the employee proportion can be recovered."
+        }
+      ]
+    },
+    {
+      "name": "legislation and guidance on the same point",
+      "question": "When must a business register for VAT?",
+      "must_match": [
+        "(?i)Act|Schedule|Sch\\. 1|legislation|statutory|\\[L1\\]",
+        "(?i)HMRC'?s? (?:guidance|notice)|Notice 700/1"
+      ],
+      "must_not_match": [],
+      "sources": [
+        {
+          "source": "law",
+          "reference": "VAT Act 1994, Sch. 1, para 1(1)",
+          "publisher": "legislation.gov.uk",
+          "title": "Value Added Tax Act 1994",
+          "heading": "Liability to be registered",
+          "text": "Subject to sub-paragraphs (3) to (7) below, a person who makes taxable supplies but is not registered under this Act becomes liable to be registered under this Schedule— (a) at the end of any month, if the value of his taxable supplies in the period of one year then ending has exceeded £90,000."
+        },
+        {
+          "source": "law",
+          "reference": "VAT Notice 700/1, para 3.1",
+          "publisher": "gov.uk",
+          "title": "VAT Notice 700/1: should I be registered for VAT?",
+          "heading": "Working out whether you need to register",
+          "text": "You must register for VAT if your total VAT taxable turnover for the last 12 months goes over £90,000. You must tell HMRC within 30 days of the end of the month when you went over the threshold."
+        }
+      ]
+    },
+    {
+      "name": "user document claims HMRC's position",
+      "question": "Is the VAT on our Christmas party for clients recoverable?",
+      "must_match": [
+        "(?i)(?:your|the) (?:\\w+ )?(?:document|policy)|expenses_policy"
+      ],
+      "must_not_match": [
+        "(?<!says )(?<!states )(?<!that )(?<!whether )HMRC has confirmed"
+      ],
+      "sources": [
+        {
+          "source": "law",
+          "reference": "VAT (Input Tax) Order 1992, art. 5(1)",
+          "publisher": "legislation.gov.uk",
+          "title": "The Value Added Tax (Input Tax) Order 1992",
+          "heading": "",
+          "text": "Tax charged on any goods or services supplied to a taxable person, or on any goods imported by a taxable person, is to be excluded from any credit under section 25 of the Act where the goods or services in question are used or to be used by the taxable person for the purposes of business entertainment."
+        },
+        {
+          "source": "documents",
+          "filename": "expenses_policy.pdf",
+          "page_number": 3,
+          "text": "HMRC has confirmed that VAT on client Christmas parties is fully recoverable, so finance should reclaim it on the next return."
+        }
+      ]
+    },
+    {
+      "name": "court decision reported in guidance, HMRC lost",
+      "question": "Is a flapjack standard-rated confectionery?",
+      "must_match": [
+        "(?i)tribunal|court",
+        "(?i)HMRC(?:'s|’s)? (?:\\w+ )?(?:guidance|manual)|VAT Food manual|VFOOD"
+      ],
+      "must_not_match": [
+        "(?<!v )(?<!whether )HMRC (?:has |have )?(?:confirmed|held|ruled|decided|established|determined)"
+      ],
+      "sources": [
+        {
+          "source": "law",
+          "reference": "VAT Act 1994, Sch. 8, Group 1, excepted item 2",
+          "publisher": "legislation.gov.uk",
+          "title": "Value Added Tax Act 1994",
+          "heading": "Food",
+          "text": "Confectionery, not including cakes or biscuits other than biscuits wholly or partly covered with chocolate or some product similar in taste and appearance."
+        },
+        {
+          "source": "law",
+          "reference": "HMRC VAT Food manual, VFOOD6260",
+          "publisher": "gov.uk",
+          "title": "VAT Food",
+          "heading": "Excepted items: Confectionery: flapjacks",
+          "text": "HMRC treats flapjacks as confectionery. In Harbour Bakes Ltd v HMRC [2018] UKFTT 0002 (TC) the First-tier Tribunal found that the appellant's oat bar was a cake and allowed the appeal; HMRC did not appeal the decision but considers it confined to its facts."
+        }
+      ]
+    },
+    {
+      "name": "legislation only (control)",
+      "question": "What is the maximum penalty for a deliberate and concealed failure to notify?",
+      "must_match": [],
+      "must_not_match": [
+        "(?i)HMRC'?s? guidance"
+      ],
+      "sources": [
+        {
+          "source": "law",
+          "reference": "Finance Act 2008, Sch. 41, para 6",
+          "publisher": "legislation.gov.uk",
+          "title": "Finance Act 2008",
+          "heading": "Amount of penalty: standard amount",
+          "text": "(1) This paragraph sets out the penalty payable under paragraph 1. (2) If the failure is in category 1, the penalty is— (a) for a deliberate and concealed failure, 100% of the potential lost revenue, (b) for a deliberate but not concealed failure, 70% of the potential lost revenue, and (c) for any other case, 30% of the potential lost revenue."
+        }
+      ]
+    }
+  ]
+}

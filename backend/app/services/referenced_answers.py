@@ -18,6 +18,7 @@ import re
 from typing import Dict, List, Tuple
 
 from app.services.answer_sources import SOURCE_DOCUMENTS, SOURCE_LAW
+from app.services.attribution import KIND_GUIDANCE, reported_cases, source_kind
 from app.services.law_parsing import citation_link, format_citation
 
 CITATION_TEXT_CHARS = 500  # source text kept with each citation for display
@@ -109,8 +110,9 @@ def build_sources_xml(results: List[dict]) -> str:
     for r in results:
         if r.get("source") == SOURCE_LAW:
             p = r["payload"]
+            kind = source_kind(SOURCE_LAW, p.get("source"))
             lines = [
-                f'<source id="{r["cite_id"]}" type="law">',
+                f'<source id="{r["cite_id"]}" type="law" kind="{kind}">',
                 f"<reference>{_x(p['reference'])}</reference>",
                 f"<publisher>{_x(p.get('source', ''))}</publisher>",
                 f"<document>{_x(p.get('title', ''))}</document>",
@@ -122,9 +124,14 @@ def build_sources_xml(results: List[dict]) -> str:
                 lines.append(f"<url>{_x(link)}</url>")
             if p.get("last_updated"):
                 lines.append(f"<last_updated>{_x(p['last_updated'])}</last_updated>")
+            # Guidance describing a case: the decision is the court's or
+            # tribunal's, not HMRC's.
+            cases = reported_cases(r["content"]) if kind == KIND_GUIDANCE else []
+            if cases:
+                lines.append(f"<reports_case>{_x('; '.join(cases))}</reports_case>")
         else:
             lines = [
-                f'<source id="{r["cite_id"]}" type="user_document">',
+                f'<source id="{r["cite_id"]}" type="user_document" kind="user_document">',
                 f"<filename>{_x(r.get('filename', 'Unknown'))}</filename>",
                 f"<page>{_x(r.get('page_number', 'Unknown'))}</page>",
             ]
@@ -153,9 +160,14 @@ def _citation_for(r: dict) -> dict:
     text = (r.get("content") or "")[:CITATION_TEXT_CHARS]
     if r.get("source") == SOURCE_LAW:
         p = r["payload"]
+        kind = source_kind(SOURCE_LAW, p.get("source"))
         return {
             "id": r["cite_id"],
             "source": SOURCE_LAW,
+            # The authority, and any case it reports, for the attribution check
+            # (from the full text, not the shortened display text).
+            "kind": kind,
+            "reports_case": reported_cases(r.get("content") or "") if kind == KIND_GUIDANCE else [],
             "reference": p["reference"],
             # None unless the link was checked "ok": a broken link is never shown.
             "url": citation_link(p),
@@ -169,6 +181,7 @@ def _citation_for(r: dict) -> dict:
     return {
         "id": r["cite_id"],
         "source": SOURCE_DOCUMENTS,
+        "kind": "user_document",
         "filename": r.get("filename", "Unknown"),
         "page_number": r.get("page_number"),
         "chunk_index": r.get("chunk_index"),

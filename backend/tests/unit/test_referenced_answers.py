@@ -216,11 +216,11 @@ def test_sources_xml_has_id_reference_and_only_ok_links():
         ]
     )
     xml = build_sources_xml(results)
-    assert '<source id="L1" type="law">' in xml
+    assert '<source id="L1" type="law" kind="legislation">' in xml
     assert "<reference>VAT Act 1994, s.30</reference>" in xml
     assert "<url>https://ok.example/30</url>" in xml
     assert "x/b" not in xml  # the broken link is never given to the model
-    assert '<source id="D1" type="user_document">' in xml
+    assert '<source id="D1" type="user_document" kind="user_document">' in xml
     assert "<filename>lease.pdf</filename>" in xml
     assert "notice &amp; pay" in xml  # source text is escaped
 
@@ -294,6 +294,7 @@ def test_document_citation_keeps_its_fields(given):
     assert c == {
         "id": "D1",
         "source": "documents",
+        "kind": "user_document",
         "filename": "lease.pdf",
         "page_number": 2,
         "chunk_index": 0,

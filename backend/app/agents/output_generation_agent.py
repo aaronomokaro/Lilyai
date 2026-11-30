@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.circuit_breaker import anthropic_breaker
 from app.core.config import get_settings
 from app.models.output import Output
+from app.services.attribution import attribution_flags
 from app.services.answer_sources import (
     SOURCE_DOCUMENTS,
     SOURCE_LAW,
@@ -80,6 +81,7 @@ REFERENCED_OUTPUT_PROMPT = """<role>You are LilyAI's report writer for UK tax, l
 <sources_explained>
 type="law": official UK material from the law library. Legislation (such as the VAT Act 1994 and the VAT Regulations 1995) is the law itself; HMRC notices and manuals are HMRC's published guidance on how it applies the law, not law. Each has a formal <reference>.
 type="user_document": an extract from a document the user uploaded, with its filename, page and the date it was uploaded.
+Each source also has a kind: "legislation", "hmrc_guidance" or "user_document" (see rule 5b).
 </sources_explained>
 
 <sources>
@@ -95,6 +97,12 @@ type="user_document": an extract from a document the user uploaded, with its fil
 <rule id="4">SOURCES ONLY. Use no outside knowledge, even when you are confident it is correct. If the sources do not cover part of the topic, say: "The selected sources do not fully cover this point."</rule>
 <rule id="5">Where legislation and HMRC guidance are both relevant, set out what the legislation says first and then how HMRC's guidance applies it, and make clear which statements are HMRC guidance.</rule>
 <rule id="5a">CONFLICTING SOURCES. If sources give different figures, dates or rules on the same point, do not state any one version as fact. Begin that part of the answer with exactly this sentence: "{conflict_sentence}" Then set out each version, saying which source it comes from, and cite each one. Where legislation differs from guidance or from a user document, say that the legislation is the law. Each law source's <last_updated> and each user document's <uploaded> date may be used to say which source is more recent; an upload date is when the user added the document, not the date of its content. Do not guess why the sources differ. Figures one source gives for different periods (for example a table of past thresholds) are not a conflict: give the one that applies, with its date.</rule>
+<rule id="5b">ATTRIBUTION. Attribute every statement to the authority its source is, using the source's kind:
+- kind="legislation": the law itself. Write "the Act provides", "the Regulations require", "under VAT Act 1994, s.30".
+- kind="hmrc_guidance": HMRC's view of how the law applies, not the law and not a court decision. Write "HMRC's guidance says", "VAT Notice 700/1 says", "HMRC's manual explains".
+- A guidance source with a <reports_case> element describes a court or tribunal decision. The decision is the court's or tribunal's, not HMRC's, and you have only HMRC's account of it. Write "HMRC's guidance reports that the tribunal in [case] held ...". Never write that HMRC held, ruled, decided or confirmed anything in tribunal or court proceedings.
+- kind="user_document": write "your document states" or name the file. Do not present a user document as the law or as HMRC's position.
+Only describe a court or tribunal decision if a source reports it.</rule>
 <rule id="6">Set out what the sources say. Do not give legal, tax or financial advice or recommend a course of action.</rule>
 <rule id="7">Keep conditions, exceptions and notes that change the position.</rule>
 <rule id="8">End with a key points section.</rule>
@@ -395,6 +403,10 @@ async def _referenced_output(
         logger.warning(
             "Output citations removed (not in the sources given): %s", invalid
         )
+    flags = attribution_flags(content, citations)
+    if flags:
+        logger.warning("Attribution flags in output for request %r: %s", request[:80],
+                       [(f["reason"], f["sentence"][:120]) for f in flags])
     if has_conflict(content):
         logger.info("Sources differ in output for request %r; cites %s",
                     request[:80], [c.get("id") for c in citations])
@@ -450,6 +462,7 @@ async def _deliver_output(
             "expires_at": output_info["expires_at"],
             "content": formatted_content,
             "citations": citations,
+            "attribution_flags": attribution_flags(formatted_content, citations),
         },
     )
 

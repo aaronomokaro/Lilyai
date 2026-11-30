@@ -250,7 +250,7 @@ async def test_law_briefing_searches_law_and_cites_by_reference(briefing):
     assert info["output_type"] == "executive_briefing"
     assert "detected" not in briefing
     # The model was given numbered law sources.
-    assert '<source id="L1" type="law">' in briefing["prompts"][0]
+    assert '<source id="L1" type="law" kind="legislation">' in briefing["prompts"][0]
     # Stored and sent with checked referenced citations; [L7] removed.
     stored = briefing["stored"][0]
     assert "[L1]" in stored["formatted_content"]
@@ -274,8 +274,8 @@ async def test_both_briefing_uses_law_and_the_selected_documents(briefing):
     call = briefing["retrieve"][0]
     assert call["sources"] == "both" and call["document_ids"] == ["doc-1"]
     prompt = briefing["prompts"][0]
-    assert '<source id="L1" type="law">' in prompt
-    assert '<source id="D1" type="user_document">' in prompt
+    assert '<source id="L1" type="law" kind="legislation">' in prompt
+    assert '<source id="D1" type="user_document" kind="user_document">' in prompt
     assert "<filename>supplier.pdf</filename>" in prompt
     ids = [c["id"] for c in briefing["stored"][0]["citations"]]
     assert ids == ["L1", "D1"]

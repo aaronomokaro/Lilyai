@@ -35,6 +35,7 @@ export function WebSocketProvider({ userId, children }: WebSocketProviderProps) 
           expiresAt: event.expires_at,
           content: event.content,
           citations: event.citations ?? [],
+          attributionFlags: event.attribution_flags ?? [],
         })
         useProgressStore.getState().clear()
       }

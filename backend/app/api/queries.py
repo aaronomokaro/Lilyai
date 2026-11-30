@@ -216,7 +216,7 @@ async def ask_question(
         # streams over the WebSocket, so this is its fallback; the workflow
         # paths (risk, extraction, comparison, aggregation, references) are
         # delivered only here.
-        for key in ("query_id", "answer", "citations"):
+        for key in ("query_id", "answer", "citations", "attribution_flags"):
             if key in workflow_result:
                 response[key] = workflow_result[key]
 

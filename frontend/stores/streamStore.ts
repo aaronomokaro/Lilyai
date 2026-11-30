@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { AttributionFlag } from '@/lib/attribution'
 import type { Citation } from '@/types/api'
 
 // A finished output from the Output Generation Agent (output_ready event)
@@ -9,6 +10,7 @@ export interface ReadyOutput {
   expiresAt: string | null
   content: string
   citations: Citation[]
+  attributionFlags?: AttributionFlag[]
 }
 
 interface StreamStore {

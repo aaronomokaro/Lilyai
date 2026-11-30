@@ -4,6 +4,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.services.attribution import attribution_flags
 from app.services.conversation_service import build_citations
 from app.services.document_lifecycle import annotate_citations
 from app.core.dependencies import get_current_user, get_rls_db
@@ -103,6 +104,7 @@ async def get_output(
         **_summary(output),
         "content": content,
         "citations": citations,
+        "attribution_flags": attribution_flags(content, citations),
         # null for outputs made before this was recorded
         "sources": (output.output_metadata or {}).get("sources"),
     }

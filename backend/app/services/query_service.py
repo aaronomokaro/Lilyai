@@ -15,6 +15,7 @@ from app.services.answer_sources import (
     has_conflict,
     is_decline,
 )
+from app.services.attribution import attribution_flags
 from app.services.claude_service import generate_referenced_answer
 from app.services.conversation_service import save_exchange
 from app.services.referenced_answers import (
@@ -272,6 +273,14 @@ async def process_query(
     # record anything removed
     answer, citations, invalid = check_citations(full_answer, results)
     sources_differ = has_conflict(answer)
+    # Flag for review only: the answer is not rewritten.
+    attribution = attribution_flags(answer, citations)
+    if attribution:
+        logger.warning(
+            "Attribution flags: query %s: %s",
+            query_record.id,
+            [(f["reason"], f["sentence"][:120]) for f in attribution],
+        )
     if sources_differ:
         # Logged for review: which question, and which sources were cited.
         logger.info(
@@ -309,6 +318,7 @@ async def process_query(
             sources=sources,
             invalid_citations=invalid,
             sources_differ=sources_differ,
+            attribution_flags=attribution,
             usage=usage,
         )
 
@@ -322,5 +332,6 @@ async def process_query(
             "answer": answer,
             "citations": citations,
             "sources_differ": sources_differ,
+            "attribution_flags": attribution,
         },
     )

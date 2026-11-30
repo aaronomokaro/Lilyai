@@ -1,3 +1,5 @@
+import type { AttributionFlag } from '@/lib/attribution'
+
 export interface Document {
   id: string
   filename: string
@@ -55,6 +57,7 @@ export interface ConversationTurn {
   is_summary: boolean
   created_at: string
   citations?: Citation[] // assistant turns
+  attribution_flags?: AttributionFlag[] // assistant turns
   output?: {             // assistant turns that produced a saved Output
     id: string
     label: string
@@ -89,6 +92,8 @@ export interface QueryResult {
   query_id?: string
   answer?: string
   citations?: Citation[]
+  // Sentences the attribution post-check flagged for review
+  attribution_flags?: AttributionFlag[]
   // The sources actually used, and a note if they differ from the request
   // (e.g. no documents uploaded yet).
   sources?: SourceChoice
@@ -113,6 +118,7 @@ export interface Output {
 export interface OutputDetail extends Output {
   content: string
   citations: Citation[]
+  attribution_flags?: AttributionFlag[]
   // Sources searched: 'law' | 'documents' | 'both'; null for older outputs
   sources?: string | null
 }
@@ -184,4 +190,5 @@ export type WsEvent =
       expires_at: string | null
       content: string
       citations: Citation[]
+      attribution_flags?: AttributionFlag[]
     }

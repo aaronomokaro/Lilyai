@@ -7,6 +7,8 @@ import { Seal } from '@/components/ui/Seal'
 import { DocThumb } from '@/components/ui/DocThumb'
 import { CitationMark, CitedText, SourceRow } from '@/components/ui/CitationMark'
 import { SOURCES_DIFFER_NOTE, sourcesDiffer } from '@/lib/sourcesDiffer'
+import { AttributionNote } from '@/components/ui/AttributionNote'
+import type { AttributionFlag } from '@/lib/attribution'
 import { useStreamStore, type ReadyOutput } from '@/stores/streamStore'
 import { useProgressStore } from '@/stores/progressStore'
 import { documents as docsApi, queries as queriesApi, outputs as outputsApi, conversations as conversationsApi } from '@/lib/api'
@@ -38,13 +40,15 @@ interface Message {
   role: 'user' | 'ai'
   text?: string
   citations?: Citation[]
+  // Sentences the attribution post-check flagged for review
+  attributionFlags?: AttributionFlag[]
   confirm?: boolean
   // Shown under the answer when the sources used differ from those chosen
   // (e.g. "Both" with no documents uploaded yet)
   note?: string
   // Set when the answer is a generated output (summary, briefing): its text is
   // the message text, and a copy is saved in Outputs under this id.
-  output?: Omit<ReadyOutput, 'content' | 'citations'>
+  output?: Omit<ReadyOutput, 'content' | 'citations' | 'attributionFlags'>
 }
 
 // An output's text, rendered as the chat answer, plus its saved-copy details.
@@ -53,6 +57,7 @@ function outputMessage(o: ReadyOutput): Message {
     role: 'ai',
     text: o.content,
     citations: o.citations,
+    attributionFlags: o.attributionFlags,
     output: { id: o.id, label: o.label, isPermanent: o.isPermanent, expiresAt: o.expiresAt },
   }
 }
@@ -67,6 +72,7 @@ function turnMessage(t: ConversationTurn): Message {
     role: 'ai',
     text: t.content,
     citations: t.citations ?? [],
+    attributionFlags: t.attribution_flags ?? [],
     output: t.output && {
       id: t.output.id, label: t.output.label,
       isPermanent: t.output.is_permanent, expiresAt: t.output.expires_at,
@@ -281,6 +287,7 @@ export default function QueryPage() {
             fallback = outputMessage({
               id: o.id, label: o.title, isPermanent: o.is_permanent,
               expiresAt: o.expires_at, content: o.content, citations: o.citations,
+              attributionFlags: o.attribution_flags ?? [],
             })
           } catch {}
         }
@@ -298,10 +305,13 @@ export default function QueryPage() {
       // backend responds only after the answer is complete, so if the stream
       // hasn't already filled the placeholder, show the answer from the response.
       if (result.answer !== undefined) {
-        const answer: Message = { role: 'ai', text: result.answer, citations: result.citations ?? [], note }
+        const attributionFlags = result.attribution_flags ?? []
+        const answer: Message = { role: 'ai', text: result.answer, citations: result.citations ?? [], note, attributionFlags }
         setMessages(prev => {
           const last = prev[prev.length - 1]
-          return last?.role === 'ai' && !last.text ? [...prev.slice(0, -1), answer] : prev
+          if (last?.role !== 'ai') return prev
+          // Streamed already: add the post-check result to it.
+          return [...prev.slice(0, -1), last.text ? { ...last, attributionFlags } : answer]
         })
         if (result.query_id) settleStream(result.query_id)
         else clearStream()
@@ -460,6 +470,10 @@ export default function QueryPage() {
 
                       {m.text && sourcesDiffer(m.text) && !(i === messages.length - 1 && isStreaming) && (
                         <div className="sources-differ" role="note">{SOURCES_DIFFER_NOTE}</div>
+                      )}
+
+                      {m.text && !(i === messages.length - 1 && isStreaming) && (
+                        <AttributionNote flags={m.attributionFlags} citations={m.citations ?? []} />
                       )}
 
                       {m.text && m.citations && m.citations.length > 0 && (
