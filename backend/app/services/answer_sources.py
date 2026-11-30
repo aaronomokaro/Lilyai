@@ -37,6 +37,9 @@ NO_DOCUMENTS_NOTE = (
 # question (see claude_service.REFERENCED_SYSTEM_PROMPT). Kept here so the
 # backend can recognise a decline and add the "try another source" hint.
 DECLINE_SENTENCE = "I could not find an answer to this in the selected sources."
+# Opens any passage where the sources give different figures or rules on the
+# same point; fixed wording so the backend can detect it (has_conflict).
+CONFLICT_SENTENCE = "The sources differ on this point."
 
 
 @dataclass(frozen=True)
@@ -93,3 +96,8 @@ def decline_message(sources: str, has_documents: bool) -> str:
 
 def is_decline(answer: str) -> bool:
     return answer.strip().startswith(DECLINE_SENTENCE)
+
+
+def has_conflict(answer: str) -> bool:
+    """True if the answer reports that its sources disagree."""
+    return CONFLICT_SENTENCE.lower() in " ".join((answer or "").split()).lower()

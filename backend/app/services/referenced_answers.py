@@ -128,6 +128,8 @@ def build_sources_xml(results: List[dict]) -> str:
                 f"<filename>{_x(r.get('filename', 'Unknown'))}</filename>",
                 f"<page>{_x(r.get('page_number', 'Unknown'))}</page>",
             ]
+            if r.get("uploaded"):
+                lines.append(f"<uploaded>{_x(r['uploaded'])}</uploaded>")
         lines.append(f"<text>\n{_x(r['content'])}\n</text>")
         lines.append("</source>")
         blocks.append("\n".join(lines))

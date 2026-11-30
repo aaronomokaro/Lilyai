@@ -12,7 +12,9 @@ from app.models.output import Output
 from app.services.answer_sources import (
     SOURCE_DOCUMENTS,
     SOURCE_LAW,
+    CONFLICT_SENTENCE,
     decline_message,
+    has_conflict,
     searches_law,
 )
 from app.services.conversation_service import (
@@ -77,7 +79,7 @@ REFERENCED_OUTPUT_PROMPT = """<role>You are LilyAI's report writer for UK tax, l
 
 <sources_explained>
 type="law": official UK material from the law library. Legislation (such as the VAT Act 1994 and the VAT Regulations 1995) is the law itself; HMRC notices and manuals are HMRC's published guidance on how it applies the law, not law. Each has a formal <reference>.
-type="user_document": an extract from a document the user uploaded, with its filename and page.
+type="user_document": an extract from a document the user uploaded, with its filename, page and the date it was uploaded.
 </sources_explained>
 
 <sources>
@@ -92,6 +94,7 @@ type="user_document": an extract from a document the user uploaded, with its fil
 <rule id="3">CITE EVERY CLAIM with the id of the source that supports it, in square brackets straight after it, exactly as given: [L1], [D2], or [L1][L3] for several. Cite only ids that appear in <sources>. Never write URLs, footnotes or "[Document: ...]" marks. You may name a law source's reference in the sentence (for example "VAT Act 1994, Sch. 8, Group 1") but still cite its id.</rule>
 <rule id="4">SOURCES ONLY. Use no outside knowledge, even when you are confident it is correct. If the sources do not cover part of the topic, say: "The selected sources do not fully cover this point."</rule>
 <rule id="5">Where legislation and HMRC guidance are both relevant, set out what the legislation says first and then how HMRC's guidance applies it, and make clear which statements are HMRC guidance.</rule>
+<rule id="5a">CONFLICTING SOURCES. If sources give different figures, dates or rules on the same point, do not state any one version as fact. Begin that part of the answer with exactly this sentence: "{conflict_sentence}" Then set out each version, saying which source it comes from, and cite each one. Where legislation differs from guidance or from a user document, say that the legislation is the law. Each law source's <last_updated> and each user document's <uploaded> date may be used to say which source is more recent; an upload date is when the user added the document, not the date of its content. Do not guess why the sources differ. Figures one source gives for different periods (for example a table of past thresholds) are not a conflict: give the one that applies, with its date.</rule>
 <rule id="6">Set out what the sources say. Do not give legal, tax or financial advice or recommend a course of action.</rule>
 <rule id="7">Keep conditions, exceptions and notes that change the position.</rule>
 <rule id="8">End with a key points section.</rule>
@@ -380,6 +383,7 @@ async def _referenced_output(
         output_type_label=OUTPUT_TYPES.get(output_type, "Executive Briefing"),
         sources_xml=build_sources_xml(results),
         request=request,
+        conflict_sentence=CONFLICT_SENTENCE,
     )
     raw = await format_output(output_type, "", filled_prompt=prompt)
     content, citations, invalid = check_citations(raw, results)
@@ -387,6 +391,9 @@ async def _referenced_output(
         logger.warning(
             "Output citations removed (not in the sources given): %s", invalid
         )
+    if has_conflict(content):
+        logger.info("Sources differ in output for request %r; cites %s",
+                    request[:80], [c.get("id") for c in citations])
     return content, citations
 
 

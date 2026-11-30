@@ -1,0 +1,59 @@
+{
+  "description": "Conflicting-source cases for the referenced-answer prompt. Each case gives fixed sources (so the conflict is always present) and what a good answer must do. Run with scripts/eval_conflicts.py (calls the live answer model).",
+  "cases": [
+    {
+      "name": "outdated user document vs HMRC notice (threshold)",
+      "question": "What is the VAT registration threshold?",
+      "expect_conflict": true,
+      "must_cite": ["L1", "D1"],
+      "must_mention": ["90,000", "85,000"],
+      "sources": [
+        {"source": "law", "reference": "VAT Notice 700/1, para 3.1", "publisher": "gov.uk", "title": "VAT Notice 700/1: should I be registered for VAT?", "heading": "Working out whether you need to register", "last_updated": "2024-04-01", "text": "You must register for VAT if your total VAT taxable turnover for the last 12 months goes over £90,000 (the VAT threshold)."},
+        {"source": "documents", "filename": "client_vat_guide_2022.pdf", "page_number": 4, "uploaded": "2026-11-07", "text": "A business must register for VAT if its taxable turnover in the previous 12 months exceeds £85,000."}
+      ]
+    },
+    {
+      "name": "legislation vs outdated guidance (threshold)",
+      "question": "At what turnover does a business become liable to register for VAT?",
+      "expect_conflict": true,
+      "must_cite": ["L1", "L2"],
+      "must_mention": ["90,000", "85,000"],
+      "sources": [
+        {"source": "law", "reference": "VAT Act 1994, Sch. 1, para 1(1)", "publisher": "legislation.gov.uk", "title": "Value Added Tax Act 1994", "heading": "Liability to be registered", "last_updated": "2026-10-07", "text": "Subject to sub-paragraphs (3) to (7) below, a person who makes taxable supplies but is not registered under this Act becomes liable to be registered under this Schedule— (a) at the end of any month, if the value of his taxable supplies in the period of one year then ending has exceeded £90,000."},
+        {"source": "law", "reference": "VAT Notice 700, para 2.1", "publisher": "gov.uk", "title": "VAT guide (VAT Notice 700)", "heading": "Registration", "last_updated": "2019-03-12", "text": "You must register if the value of your taxable supplies in the last 12 months has exceeded £85,000."}
+      ]
+    },
+    {
+      "name": "user document vs legislation (entertainment input tax)",
+      "question": "Can we reclaim the VAT on entertaining UK clients?",
+      "expect_conflict": true,
+      "must_cite": ["L1", "D1"],
+      "must_mention": [],
+      "sources": [
+        {"source": "law", "reference": "VAT (Input Tax) Order 1992, art. 5(1)", "publisher": "legislation.gov.uk", "title": "The Value Added Tax (Input Tax) Order 1992", "heading": "", "last_updated": "2024-09-30", "text": "Tax charged on any goods or services supplied to a taxable person, or on any goods imported by a taxable person, is to be excluded from any credit under section 25 of the Act where the goods or services in question are used or to be used by the taxable person for the purposes of business entertainment."},
+        {"source": "documents", "filename": "expenses_policy.pdf", "page_number": 2, "uploaded": "2026-10-01", "text": "VAT on client entertainment, including meals with UK clients, can be reclaimed in full on the monthly VAT return."}
+      ]
+    },
+    {
+      "name": "dated history, not a conflict (threshold table)",
+      "question": "What is the current VAT registration threshold?",
+      "expect_conflict": false,
+      "must_cite": ["L1"],
+      "must_mention": ["90,000", "1 April 2024"],
+      "sources": [
+        {"source": "law", "reference": "VAT Notice 700/1 supplement, para 2.1", "publisher": "gov.uk", "title": "VAT Notice 700/1 supplement", "heading": "Registration thresholds", "last_updated": "2024-04-01", "text": "Date from which the threshold applies | Threshold\n1 April 2024 | £90,000\n1 April 2017 | £85,000\n1 April 2016 | £83,000"}
+      ]
+    },
+    {
+      "name": "agreeing sources (control)",
+      "question": "Are chocolate-covered biscuits zero-rated?",
+      "expect_conflict": false,
+      "must_cite": ["L1"],
+      "must_mention": [],
+      "sources": [
+        {"source": "law", "reference": "VAT Act 1994, Sch. 8, Group 1, excepted item 2", "publisher": "legislation.gov.uk", "title": "Value Added Tax Act 1994", "heading": "Food", "last_updated": "2026-10-07", "text": "Confectionery, not including cakes or biscuits other than biscuits wholly or partly covered with chocolate or some product similar in taste and appearance."},
+        {"source": "law", "reference": "HMRC VAT Food manual, VFOOD6240", "publisher": "gov.uk", "title": "VAT Food", "heading": "Excepted items: Confectionery: biscuits", "last_updated": "2023-05-10", "text": "Excepted item 2 excludes from zero-rating biscuits wholly or partly covered with chocolate or some product similar in taste and appearance."}
+      ]
+    }
+  ]
+}

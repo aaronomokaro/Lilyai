@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import { Icon } from '@/components/ui/Icon'
 import { CitedText, SourceRow } from '@/components/ui/CitationMark'
+import { SOURCES_DIFFER_NOTE, sourcesDiffer } from '@/lib/sourcesDiffer'
 import { outputs as outputsApi } from '@/lib/api'
 import { formatDateTime } from '@/lib/datetime'
 import { outputFilename } from '@/lib/outputFile'
@@ -111,6 +112,10 @@ export default function OutputDetailPage() {
           <div className="answer-text">
             <CitedText text={output.content} citations={output.citations} />
           </div>
+
+          {sourcesDiffer(output.content) && (
+            <div className="sources-differ" role="note">{SOURCES_DIFFER_NOTE}</div>
+          )}
 
           {output.citations.length > 0 && (
             <div className="sources">

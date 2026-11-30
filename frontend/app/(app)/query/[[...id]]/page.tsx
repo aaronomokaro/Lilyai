@@ -6,6 +6,7 @@ import { Icon } from '@/components/ui/Icon'
 import { Seal } from '@/components/ui/Seal'
 import { DocThumb } from '@/components/ui/DocThumb'
 import { CitationMark, CitedText, SourceRow } from '@/components/ui/CitationMark'
+import { SOURCES_DIFFER_NOTE, sourcesDiffer } from '@/lib/sourcesDiffer'
 import { useStreamStore, type ReadyOutput } from '@/stores/streamStore'
 import { useProgressStore } from '@/stores/progressStore'
 import { documents as docsApi, queries as queriesApi, outputs as outputsApi, conversations as conversationsApi } from '@/lib/api'
@@ -456,6 +457,10 @@ export default function QueryPage() {
                           <p><span className="stream-cur" /></p>
                         )}
                       </div>
+
+                      {m.text && sourcesDiffer(m.text) && !(i === messages.length - 1 && isStreaming) && (
+                        <div className="sources-differ" role="note">{SOURCES_DIFFER_NOTE}</div>
+                      )}
 
                       {m.text && m.citations && m.citations.length > 0 && (
                         <div className="sources">

@@ -1,3 +1,4 @@
+import logging
 import uuid
 from typing import AsyncGenerator, List, Optional
 
@@ -11,6 +12,7 @@ from app.services.answer_sources import (
     SOURCE_DOCUMENTS,
     decline_hint,
     decline_message,
+    has_conflict,
     is_decline,
 )
 from app.services.claude_service import generate_referenced_answer
@@ -25,6 +27,7 @@ from app.services.query_classifier import classify_query
 from app.services.websocket_service import manager
 
 settings = get_settings()
+logger = logging.getLogger(__name__)
 
 
 async def get_conversation_history(
@@ -90,6 +93,16 @@ def get_document_filenames(
     documents = db.query(Document).filter(*filters).all()
 
     return {str(doc.id): doc.filename for doc in documents}
+
+
+def get_document_upload_dates(document_ids: List[str], db: Session) -> dict:
+    """Upload date (YYYY-MM-DD) by document id, shown to the model with each extract."""
+    documents = (
+        db.query(Document.id, Document.created_at)
+        .filter(Document.id.in_([uuid.UUID(did) for did in document_ids]))
+        .all()
+    )
+    return {str(i): d.date().isoformat() for i, d in documents if d is not None}
 
 
 def user_has_documents(user_id: uuid.UUID, db: Session) -> bool:
@@ -164,12 +177,14 @@ async def process_query(
     document_id_list = list({c["document_id"] for c in doc_chunks})
 
     chunk_metadata = get_chunk_metadata(chunk_ids, db) if chunk_ids else {}
+    upload_dates = get_document_upload_dates(document_id_list, db) if document_id_list else {}
 
     for chunk in doc_chunks:
         meta = chunk_metadata.get(chunk["chunk_id"], {})
         chunk["page_number"] = meta.get("page_number")
         chunk["chunk_index"] = meta.get("chunk_index", chunk.get("chunk_index"))
         chunk["filename"] = doc_filenames.get(chunk["document_id"], "Unknown")
+        chunk["uploaded"] = upload_dates.get(chunk["document_id"])
 
     # Every result gets the id the model cites it by: L1.. for law, D1.. for
     # the user's documents
@@ -256,6 +271,14 @@ async def process_query(
     # displayed citations (law links via format_citation/citation_link), and
     # record anything removed
     answer, citations, invalid = check_citations(full_answer, results)
+    sources_differ = has_conflict(answer)
+    if sources_differ:
+        # Logged for review: which question, and which sources were cited.
+        logger.info(
+            "Sources differ: query %s cites %s",
+            query_record.id,
+            [c.get("id") for c in citations],
+        )
 
     query_record.answer = answer
     query_record.citations = citations
@@ -285,6 +308,7 @@ async def process_query(
             citations=citations,
             sources=sources,
             invalid_citations=invalid,
+            sources_differ=sources_differ,
             usage=usage,
         )
 
@@ -297,5 +321,6 @@ async def process_query(
             "query_id": str(query_record.id),
             "answer": answer,
             "citations": citations,
+            "sources_differ": sources_differ,
         },
     )

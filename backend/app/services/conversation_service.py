@@ -34,7 +34,11 @@ def _as_uuid(value: Union[str, uuid.UUID, None]) -> Optional[uuid.UUID]:
 
 def enrich_chunks(chunks: List[dict], db: Session) -> List[dict]:
     """Add filename, page_number and the stored chunk_index to retrieved chunks."""
-    from app.services.query_service import get_chunk_metadata, get_document_filenames
+    from app.services.query_service import (
+        get_chunk_metadata,
+        get_document_filenames,
+        get_document_upload_dates,
+    )
 
     if not chunks:
         return chunks
@@ -43,12 +47,14 @@ def enrich_chunks(chunks: List[dict], db: Session) -> List[dict]:
     doc_filenames = get_document_filenames(
         list({c["document_id"] for c in chunks}), db
     )
+    upload_dates = get_document_upload_dates(list({c["document_id"] for c in chunks}), db)
     for chunk in chunks:
         meta = chunk_metadata.get(chunk["chunk_id"], {})
         chunk["page_number"] = meta.get("page_number")
         if meta.get("chunk_index") is not None:
             chunk["chunk_index"] = meta["chunk_index"]
         chunk["filename"] = doc_filenames.get(chunk["document_id"], "Unknown")
+        chunk["uploaded"] = upload_dates.get(chunk["document_id"])
     return chunks
 
 
